@@ -1,39 +1,49 @@
 # Multi-Agent Project
 
-This repository is the first slice of a **Multi-Agent Execution Console**. It sets up documentation and a minimal FastAPI backend for:
+This repository contains early slices of a **Multi-Agent Execution Console**.
+
+Implemented in Slice 1 and Slice 2:
 
 - prompt reframing (deterministic/template-based)
 - implementation-task generation for coding assistants
+- local-only run compression
+- backend tests and verifier script
+- minimal React/Vite frontend shell
 
-This slice intentionally excludes provider fanout, LibreChat/Open WebUI integration, browser automation, unofficial APIs, frontend UI, database, and production hosting/auth.
+Current scope intentionally excludes provider fanout, LibreChat/Open WebUI integration, browser automation, unofficial APIs, database persistence, auth, and public exposure.
 
 ## Repository Layout
 
 - `docs/`: product and architecture decisions for MVP direction
 - `foundation/`: notes for evaluating existing open-source interfaces
-- `execution-console/backend/`: minimal FastAPI service
+- `execution-console/backend/`: FastAPI service, tests, verifier script
+- `execution-console/frontend/`: React + Vite + TypeScript local UI shell
 
-## Quick Start (Backend)
-
-1. Open a terminal in `execution-console/backend`
-2. Create and activate a virtual environment
-3. Install dependencies
-4. Run FastAPI with Uvicorn
-
-### PowerShell
+## Backend Commands (PowerShell)
 
 ```powershell
 cd execution-console\backend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+pytest
+python scripts\verify_backend.py
 uvicorn app.main:app --reload
 ```
 
-## API Endpoints
+## Frontend Commands (PowerShell)
+
+```powershell
+cd execution-console\frontend
+npm install
+npm run dev
+```
+
+## API Endpoints (Current)
 
 - `GET /health`
 - `POST /prompts/reframe`
 - `POST /implementation-task`
+- `POST /runs/compress`
 
 See `execution-console/README.md` for request/response examples.

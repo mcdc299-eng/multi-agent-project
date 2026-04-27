@@ -6,6 +6,25 @@ from pydantic import BaseModel, Field
 RunType = Literal["decision", "implementation", "architecture", "critique", "research"]
 Sensitivity = Literal["shareable", "project-related", "work-related", "private", "sensitive"]
 ImplementationTarget = Literal["cursor", "copilot", "claude_code", "codex_cli"]
+CompressedOutputType = Literal[
+    "decision",
+    "implementation_task",
+    "experiment",
+    "artifact",
+    "behavior_change",
+    "defer_with_reason",
+]
+ArtifactType = Literal[
+    "decision_record",
+    "implementation_prompt",
+    "architecture_spec",
+    "critique_report",
+    "research_brief",
+    "markdown_export",
+    "json_export",
+    "provider_comparison",
+    "synthesis_summary",
+]
 
 
 class HealthResponse(BaseModel):
@@ -39,3 +58,30 @@ class ImplementationTaskResponse(BaseModel):
     implementation_prompt: str
 
 
+class CompressRunRequest(BaseModel):
+    run_type: RunType
+    input_text: str = Field(min_length=3, max_length=10000)
+
+
+class CompressRunResponse(BaseModel):
+    compressed_output_type: CompressedOutputType
+    summary: str
+    best_next_action: str
+    success_signal: str
+    stop_condition: str
+
+
+class Artifact(BaseModel):
+    artifact_type: ArtifactType
+    title: str = Field(min_length=3, max_length=200)
+    content_markdown: str = Field(min_length=1, max_length=50000)
+
+
+class DecisionRecord(BaseModel):
+    decision: str
+    chosen_option: str
+    reason: str
+    alternatives_rejected: list[str]
+    risks: list[str]
+    confidence: float = Field(ge=0.0, le=1.0)
+    next_action: str

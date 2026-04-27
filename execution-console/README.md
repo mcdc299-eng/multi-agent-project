@@ -1,14 +1,20 @@
 # Execution Console
 
-Minimal backend service for the first project slice.
+Slice 2 includes:
 
-## Backend Setup
+- FastAPI backend with deterministic local-only endpoints
+- backend pytest tests and verifier script
+- minimal React/Vite frontend shell
+
+## Backend Commands (PowerShell)
 
 ```powershell
 cd backend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+pytest
+python scripts\verify_backend.py
 uvicorn app.main:app --reload
 ```
 
@@ -43,4 +49,23 @@ $body = @{
 } | ConvertTo-Json
 
 Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8000/implementation-task" -ContentType "application/json" -Body $body
+```
+
+### Compress Run
+
+```powershell
+$body = @{
+  run_type = "implementation"
+  input_text = "Implement the endpoint and validate with deterministic tests."
+} | ConvertTo-Json
+
+Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8000/runs/compress" -ContentType "application/json" -Body $body
+```
+
+## Frontend Commands (PowerShell)
+
+```powershell
+cd frontend
+npm install
+npm run dev
 ```
