@@ -6,3 +6,8 @@ node_modules/
 dist/
 .pytest_cache/
 *.tsbuildinfo
+execution-console/backend/data/*.db
+execution-console/backend/data/*.db-journal
+execution-console/backend/.venv/
+execution-console/frontend/node_modules/
+execution-console/frontend/dist/

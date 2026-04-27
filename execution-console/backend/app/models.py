@@ -1,4 +1,5 @@
-from typing import Literal
+from datetime import datetime
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -85,3 +86,53 @@ class DecisionRecord(BaseModel):
     risks: list[str]
     confidence: float = Field(ge=0.0, le=1.0)
     next_action: str
+
+
+class CreateRunRequest(BaseModel):
+    raw_ask: str = Field(min_length=5, max_length=5000)
+    run_type: RunType
+    sensitivity: Sensitivity
+
+
+class RunRecord(BaseModel):
+    id: str
+    raw_ask: str
+    run_type: RunType
+    sensitivity: Sensitivity
+    reframed_prompt: str | None = None
+    compressed_output_type: CompressedOutputType | None = None
+    compression_summary: str | None = None
+    best_next_action: str | None = None
+    success_signal: str | None = None
+    stop_condition: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class SaveImplementationTaskRequest(BaseModel):
+    target: ImplementationTarget
+
+
+class ArtifactRecord(BaseModel):
+    id: str
+    run_id: str
+    artifact_type: ArtifactType
+    title: str
+    content_markdown: str
+    created_at: datetime
+
+
+class CreateArtifactRequest(BaseModel):
+    artifact_type: ArtifactType
+    title: str = Field(min_length=3, max_length=200)
+    content_markdown: str = Field(min_length=1, max_length=50000)
+
+
+class ExportMarkdownResponse(BaseModel):
+    run_id: str
+    content_markdown: str
+
+
+class ExportJsonResponse(BaseModel):
+    run_id: str
+    content: dict[str, Any]

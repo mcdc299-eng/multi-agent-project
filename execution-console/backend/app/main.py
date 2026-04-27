@@ -1,20 +1,49 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
 from app.config import settings
 from app.models import (
     CompressRunRequest,
     CompressRunResponse,
+    CreateArtifactRequest,
+    CreateRunRequest,
+    ExportJsonResponse,
+    ExportMarkdownResponse,
     HealthResponse,
+    ArtifactRecord,
     ImplementationTaskRequest,
     ImplementationTaskResponse,
+    SaveImplementationTaskRequest,
+    RunRecord,
     ReframeRequest,
     ReframeResponse,
 )
+from app.db import initialize_database
 from app.services.compression_service import compress_run
 from app.services.implementation_handoff import build_implementation_task
 from app.services.prompt_reframer import reframe_prompt
+from app.services.run_store import (
+    create_artifact,
+    create_run,
+    export_run_json,
+    export_run_markdown,
+    get_run,
+    list_artifacts,
+    list_runs,
+    save_implementation_task,
+    update_run_compression,
+    update_run_reframe,
+)
 
-app = FastAPI(title=settings.api_title, version=settings.api_version)
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    initialize_database()
+    yield
+
+
+app = FastAPI(title=settings.api_title, version=settings.api_version, lifespan=lifespan)
 
 
 @app.get("/health", response_model=HealthResponse)
@@ -35,3 +64,85 @@ def implementation_task(payload: ImplementationTaskRequest) -> ImplementationTas
 @app.post("/runs/compress", response_model=CompressRunResponse)
 def runs_compress(payload: CompressRunRequest) -> CompressRunResponse:
     return compress_run(payload)
+
+
+@app.post("/runs", response_model=RunRecord)
+def runs_create(payload: CreateRunRequest) -> RunRecord:
+    return create_run(payload.raw_ask, payload.run_type, payload.sensitivity)
+
+
+@app.get("/runs", response_model=list[RunRecord])
+def runs_list() -> list[RunRecord]:
+    return list_runs()
+
+
+@app.get("/runs/{run_id}", response_model=RunRecord)
+def runs_get(run_id: str) -> RunRecord:
+    return get_run(run_id)
+
+
+@app.post("/runs/{run_id}/reframe", response_model=ReframeResponse)
+def runs_reframe(run_id: str) -> ReframeResponse:
+    run = get_run(run_id)
+    reframed = reframe_prompt(
+        ReframeRequest(raw_ask=run.raw_ask, run_type=run.run_type, sensitivity=run.sensitivity)
+    )
+    update_run_reframe(run_id, reframed.reframed_prompt)
+    return reframed
+
+
+@app.post("/runs/{run_id}/compress", response_model=CompressRunResponse)
+def runs_compress_persisted(run_id: str) -> CompressRunResponse:
+    run = get_run(run_id)
+    result = compress_run(
+        CompressRunRequest(
+            run_type=run.run_type,
+            input_text=run.reframed_prompt if run.reframed_prompt else run.raw_ask,
+        )
+    )
+    update_run_compression(run_id, result)
+    return result
+
+
+@app.post("/runs/{run_id}/implementation-task", response_model=ImplementationTaskResponse)
+def runs_implementation_task(
+    run_id: str, payload: SaveImplementationTaskRequest
+) -> ImplementationTaskResponse:
+    run = get_run(run_id)
+    source_prompt = run.reframed_prompt if run.reframed_prompt else run.raw_ask
+    result = build_implementation_task(
+        ImplementationTaskRequest(reframed_prompt=source_prompt, target=payload.target)
+    )
+    save_implementation_task(run_id, payload.target, result.implementation_prompt)
+    create_artifact(
+        run_id=run_id,
+        artifact_type="implementation_prompt",
+        title=f"Implementation Prompt ({payload.target})",
+        content_markdown=result.implementation_prompt,
+    )
+    return result
+
+
+@app.post("/runs/{run_id}/artifacts", response_model=ArtifactRecord)
+def runs_create_artifact(run_id: str, payload: CreateArtifactRequest) -> ArtifactRecord:
+    return create_artifact(
+        run_id=run_id,
+        artifact_type=payload.artifact_type,
+        title=payload.title,
+        content_markdown=payload.content_markdown,
+    )
+
+
+@app.get("/runs/{run_id}/artifacts", response_model=list[ArtifactRecord])
+def runs_list_artifacts(run_id: str) -> list[ArtifactRecord]:
+    return list_artifacts(run_id)
+
+
+@app.get("/runs/{run_id}/export/markdown", response_model=ExportMarkdownResponse)
+def runs_export_markdown(run_id: str) -> ExportMarkdownResponse:
+    return export_run_markdown(run_id)
+
+
+@app.get("/runs/{run_id}/export/json", response_model=ExportJsonResponse)
+def runs_export_json(run_id: str) -> ExportJsonResponse:
+    return export_run_json(run_id)

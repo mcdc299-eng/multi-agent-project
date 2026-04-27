@@ -1,0 +1,214 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from uuid import uuid4
+
+from fastapi import HTTPException
+
+from app.db import get_connection
+from app.models import (
+    ArtifactRecord,
+    ArtifactType,
+    CompressRunResponse,
+    ExportJsonResponse,
+    ExportMarkdownResponse,
+    ImplementationTarget,
+    RunRecord,
+    RunType,
+    Sensitivity,
+)
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _row_to_run(row) -> RunRecord:
+    return RunRecord.model_validate(dict(row))
+
+
+def _row_to_artifact(row) -> ArtifactRecord:
+    return ArtifactRecord.model_validate(dict(row))
+
+
+def create_run(raw_ask: str, run_type: RunType, sensitivity: Sensitivity) -> RunRecord:
+    now = _now_iso()
+    run_id = str(uuid4())
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO runs (
+                id, raw_ask, run_type, sensitivity, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (run_id, raw_ask, run_type, sensitivity, now, now),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+    return _row_to_run(row)
+
+
+def get_run(run_id: str) -> RunRecord:
+    with get_connection() as conn:
+        row = conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Run not found")
+    return _row_to_run(row)
+
+
+def list_runs() -> list[RunRecord]:
+    with get_connection() as conn:
+        rows = conn.execute("SELECT * FROM runs ORDER BY created_at DESC").fetchall()
+    return [_row_to_run(row) for row in rows]
+
+
+def update_run_reframe(run_id: str, reframed_prompt: str) -> None:
+    get_run(run_id)
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE runs SET reframed_prompt = ?, updated_at = ? WHERE id = ?",
+            (reframed_prompt, _now_iso(), run_id),
+        )
+        conn.commit()
+
+
+def update_run_compression(run_id: str, payload: CompressRunResponse) -> None:
+    get_run(run_id)
+    with get_connection() as conn:
+        conn.execute(
+            """
+            UPDATE runs
+            SET compressed_output_type = ?,
+                compression_summary = ?,
+                best_next_action = ?,
+                success_signal = ?,
+                stop_condition = ?,
+                updated_at = ?
+            WHERE id = ?
+            """,
+            (
+                payload.compressed_output_type,
+                payload.summary,
+                payload.best_next_action,
+                payload.success_signal,
+                payload.stop_condition,
+                _now_iso(),
+                run_id,
+            ),
+        )
+        conn.commit()
+
+
+def save_implementation_task(
+    run_id: str, target: ImplementationTarget, implementation_prompt: str
+) -> None:
+    get_run(run_id)
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO implementation_tasks (id, run_id, target, implementation_prompt, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (str(uuid4()), run_id, target, implementation_prompt, _now_iso()),
+        )
+        conn.commit()
+
+
+def create_artifact(
+    run_id: str, artifact_type: ArtifactType, title: str, content_markdown: str
+) -> ArtifactRecord:
+    get_run(run_id)
+    artifact_id = str(uuid4())
+    created_at = _now_iso()
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO artifacts (id, run_id, artifact_type, title, content_markdown, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (artifact_id, run_id, artifact_type, title, content_markdown, created_at),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM artifacts WHERE id = ?", (artifact_id,)).fetchone()
+    return _row_to_artifact(row)
+
+
+def list_artifacts(run_id: str) -> list[ArtifactRecord]:
+    get_run(run_id)
+    with get_connection() as conn:
+        rows = conn.execute(
+            "SELECT * FROM artifacts WHERE run_id = ? ORDER BY created_at ASC", (run_id,)
+        ).fetchall()
+    return [_row_to_artifact(row) for row in rows]
+
+
+def _list_implementation_tasks(run_id: str) -> list[dict[str, str]]:
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, target, implementation_prompt, created_at
+            FROM implementation_tasks
+            WHERE run_id = ?
+            ORDER BY created_at ASC
+            """,
+            (run_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def export_run_markdown(run_id: str) -> ExportMarkdownResponse:
+    run = get_run(run_id)
+    tasks = _list_implementation_tasks(run_id)
+    artifacts = list_artifacts(run_id)
+
+    content = [
+        f"# Run Export: {run.id}",
+        "",
+        "## Inputs",
+        f"- Raw ask: {run.raw_ask}",
+        f"- Run type: {run.run_type}",
+        f"- Sensitivity: {run.sensitivity}",
+        "",
+        "## Reframed Prompt",
+        run.reframed_prompt or "_Not generated_",
+        "",
+        "## Compression",
+        f"- Output type: {run.compressed_output_type or '_Not generated_'}",
+        f"- Summary: {run.compression_summary or '_Not generated_'}",
+        f"- Best next action: {run.best_next_action or '_Not generated_'}",
+        f"- Success signal: {run.success_signal or '_Not generated_'}",
+        f"- Stop condition: {run.stop_condition or '_Not generated_'}",
+        "",
+        "## Implementation Tasks",
+    ]
+    if tasks:
+        for task in tasks:
+            content.append(f"### Target: {task['target']}")
+            content.append(task["implementation_prompt"])
+            content.append("")
+    else:
+        content.append("_No implementation tasks saved_")
+        content.append("")
+
+    content.append("## Artifacts")
+    if artifacts:
+        for artifact in artifacts:
+            content.append(f"### {artifact.artifact_type}: {artifact.title}")
+            content.append(artifact.content_markdown)
+            content.append("")
+    else:
+        content.append("_No artifacts saved_")
+
+    return ExportMarkdownResponse(run_id=run_id, content_markdown="\n".join(content))
+
+
+def export_run_json(run_id: str) -> ExportJsonResponse:
+    run = get_run(run_id)
+    tasks = _list_implementation_tasks(run_id)
+    artifacts = [artifact.model_dump(mode="json") for artifact in list_artifacts(run_id)]
+    content = {
+        "run": run.model_dump(mode="json"),
+        "implementation_tasks": tasks,
+        "artifacts": artifacts,
+    }
+    return ExportJsonResponse(run_id=run_id, content=content)

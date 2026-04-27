@@ -1,12 +1,7 @@
 from fastapi.testclient import TestClient
 
-from app.main import app
 
-
-client = TestClient(app)
-
-
-def test_implementation_task_cursor() -> None:
+def test_implementation_task_cursor(client: TestClient) -> None:
     payload = {
         "reframed_prompt": "Implement endpoint changes with acceptance checks and verifier commands.",
         "target": "cursor",
@@ -18,7 +13,7 @@ def test_implementation_task_cursor() -> None:
     assert "Acceptance Criteria" in body["implementation_prompt"]
 
 
-def test_implementation_task_copilot() -> None:
+def test_implementation_task_copilot(client: TestClient) -> None:
     payload = {
         "reframed_prompt": "Implement endpoint changes with acceptance checks and verifier commands.",
         "target": "copilot",
@@ -28,7 +23,7 @@ def test_implementation_task_copilot() -> None:
     assert response.json()["target"] == "copilot"
 
 
-def test_implementation_task_rejects_invalid_target() -> None:
+def test_implementation_task_rejects_invalid_target(client: TestClient) -> None:
     payload = {
         "reframed_prompt": "Implement endpoint changes with acceptance checks and verifier commands.",
         "target": "unknown_target",

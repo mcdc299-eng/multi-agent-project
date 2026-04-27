@@ -1,12 +1,7 @@
 from fastapi.testclient import TestClient
 
-from app.main import app
 
-
-client = TestClient(app)
-
-
-def test_reframe_accepts_valid_values() -> None:
+def test_reframe_accepts_valid_values(client: TestClient) -> None:
     payload = {
         "raw_ask": "Help me implement a small endpoint with clear checks.",
         "run_type": "implementation",
@@ -19,7 +14,7 @@ def test_reframe_accepts_valid_values() -> None:
     assert body["desired_outcome"].startswith("Produce a implementation")
 
 
-def test_reframe_rejects_invalid_run_type() -> None:
+def test_reframe_rejects_invalid_run_type(client: TestClient) -> None:
     payload = {
         "raw_ask": "Need help with next steps",
         "run_type": "invalid-type",

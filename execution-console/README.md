@@ -1,10 +1,19 @@
 # Execution Console
 
-Slice 2 includes:
+Slice 3 includes:
 
 - FastAPI backend with deterministic local-only endpoints
 - backend pytest tests and verifier script
 - minimal React/Vite frontend shell
+- SQLite persistence for runs/tasks/artifacts
+- markdown/json exports for saved runs
+
+Provider fanout is still intentionally absent.
+
+## Database
+
+- Default SQLite DB path: `backend/data/execution_console.db`
+- Test isolation path override: `EXECUTION_CONSOLE_DB_PATH`
 
 ## Backend Commands (PowerShell)
 
@@ -60,6 +69,27 @@ $body = @{
 } | ConvertTo-Json
 
 Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8000/runs/compress" -ContentType "application/json" -Body $body
+```
+
+### Create Persisted Run
+
+```powershell
+$body = @{
+  raw_ask = "Build a persisted run and export it."
+  run_type = "implementation"
+  sensitivity = "project-related"
+} | ConvertTo-Json
+
+Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8000/runs" -ContentType "application/json" -Body $body
+```
+
+### Export Persisted Run
+
+```powershell
+$runId = "RUN_ID_HERE"
+
+Invoke-RestMethod -Method GET -Uri "http://127.0.0.1:8000/runs/$runId/export/markdown"
+Invoke-RestMethod -Method GET -Uri "http://127.0.0.1:8000/runs/$runId/export/json"
 ```
 
 ## Frontend Commands (PowerShell)
