@@ -67,4 +67,27 @@ def initialize_database() -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS provider_runs (
+                id TEXT PRIMARY KEY,
+                run_id TEXT NOT NULL,
+                provider_id TEXT NOT NULL,
+                provider_role TEXT NOT NULL,
+                model TEXT,
+                status TEXT NOT NULL,
+                output TEXT,
+                error TEXT,
+                latency_ms INTEGER,
+                estimated_cost_usd REAL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_provider_runs_run_id
+            ON provider_runs (run_id, created_at ASC)
+            """
+        )
         conn.commit()

@@ -1,14 +1,18 @@
-import { useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 
 import {
   compressPersistedRun,
   createRun,
   exportRunJson,
   exportRunMarkdown,
+  fanoutRun,
   generatePersistedImplementationTask,
   listArtifacts,
+  listProviderRuns,
+  listProviders,
   listRuns,
   reframeRun,
+  synthesizeRun,
 } from "./api";
 import { CompressionPanel } from "./components/CompressionPanel";
 import { ImplementationHandoffPanel } from "./components/ImplementationHandoffPanel";
@@ -21,11 +25,30 @@ import type {
   CompressionResponse,
   ImplementationTarget,
   ImplementationTaskResponse,
+  ProviderCapability,
+  ProviderRole,
+  ProviderRunRecord,
   ReframeResponse,
   RunRecord,
   RunType,
   Sensitivity,
+  SynthesisResponse,
 } from "./types";
+
+const DEFAULT_FANOUT_ROLES: Record<string, ProviderRole> = {
+  mock_architect: "architect",
+  mock_critic: "critic",
+  mock_implementer: "implementer",
+  mock_faulty: "critic",
+};
+
+async function copyText(label: string, text: string, onError: (m: string) => void) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    onError(`Could not copy ${label}`);
+  }
+}
 
 export default function App() {
   const [rawAsk, setRawAsk] = useState("");
@@ -45,10 +68,35 @@ export default function App() {
   const [exportJsonText, setExportJsonText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [providers, setProviders] = useState<ProviderCapability[]>([]);
+  const [selectedProviderIds, setSelectedProviderIds] = useState<string[]>([
+    "mock_architect",
+    "mock_critic",
+    "mock_implementer",
+  ]);
+  const [providerRuns, setProviderRuns] = useState<ProviderRunRecord[]>([]);
+  const [synthesis, setSynthesis] = useState<SynthesisResponse | null>(null);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const list = await listProviders();
+        setProviders(list);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to load providers");
+      }
+    })();
+  }, []);
 
   const refreshRuns = async () => {
     const runList = await listRuns();
     setRuns(runList);
+  };
+
+  const toggleProvider = (id: string) => {
+    setSelectedProviderIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
   };
 
   const onCreateRun = async () => {
@@ -66,6 +114,8 @@ export default function App() {
       setImplementationTask(null);
       setCompression(null);
       setArtifacts([]);
+      setProviderRuns([]);
+      setSynthesis(null);
       setExportMarkdownText("");
       setExportJsonText("");
       await refreshRuns();
@@ -133,6 +183,59 @@ export default function App() {
     }
   };
 
+  const onFanout = async () => {
+    if (!currentRunId) {
+      setError("Create a run first.");
+      return;
+    }
+    if (selectedProviderIds.length === 0) {
+      setError("Select at least one mock provider.");
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const roles = Object.fromEntries(
+        selectedProviderIds.map((id) => {
+          const role = DEFAULT_FANOUT_ROLES[id] ?? "researcher";
+          return [id, role];
+        }),
+      ) as Record<string, ProviderRole>;
+      await fanoutRun(currentRunId, selectedProviderIds, roles);
+      const pr = await listProviderRuns(currentRunId);
+      setProviderRuns(pr);
+      const artifactList = await listArtifacts(currentRunId);
+      setArtifacts(artifactList);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unknown error");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const onSynthesize = async () => {
+    if (!currentRunId) {
+      setError("Create a run first.");
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const okRuns = providerRuns.filter((r) => r.status === "ok" && r.output).map((r) => r.id);
+      const result = await synthesizeRun(
+        currentRunId,
+        okRuns.length > 0 ? okRuns : undefined,
+      );
+      setSynthesis(result);
+      const artifactList = await listArtifacts(currentRunId);
+      setArtifacts(artifactList);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unknown error");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const onExportMarkdown = async () => {
     if (!currentRunId) {
       setError("Create a run first.");
@@ -167,18 +270,27 @@ export default function App() {
     }
   };
 
+  const cardStyle: CSSProperties = {
+    border: "1px solid #ccc",
+    borderRadius: 8,
+    padding: 12,
+    marginBottom: 12,
+  };
+
   return (
     <main style={{ maxWidth: 980, margin: "0 auto", padding: 16, fontFamily: "Arial, sans-serif" }}>
-      <h1>Multi-Agent Execution Console (Slice 3)</h1>
-      <p>Local persistence, run history, and export are enabled with SQLite.</p>
+      <h1>Multi-Agent Execution Console (Slice 4)</h1>
+      <p>
+        Local mock provider fanout and deterministic synthesis. No external AI providers or API keys.
+      </p>
 
-      <section style={{ border: "1px solid #ccc", borderRadius: 8, padding: 12, marginBottom: 12 }}>
+      <section style={cardStyle}>
         <RawAskInput value={rawAsk} onChange={setRawAsk} />
-        <div style={{ display: "flex", gap: 16, marginTop: 8 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 16, marginTop: 8 }}>
           <RunTypeSelector value={runType} onChange={setRunType} />
           <SensitivitySelector value={sensitivity} onChange={setSensitivity} />
         </div>
-        <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
           <button type="button" onClick={onCreateRun} disabled={loading}>
             Create Run
           </button>
@@ -191,7 +303,7 @@ export default function App() {
         </p>
       </section>
 
-      <section style={{ border: "1px solid #ccc", borderRadius: 8, padding: 12, marginBottom: 12 }}>
+      <section style={cardStyle}>
         <h2>Run History</h2>
         <button type="button" onClick={refreshRuns} disabled={loading}>
           Refresh Runs
@@ -205,7 +317,7 @@ export default function App() {
         </ul>
       </section>
 
-      <section style={{ border: "1px solid #ccc", borderRadius: 8, padding: 12, marginBottom: 12 }}>
+      <section style={cardStyle}>
         <h2>Reframed Prompt</h2>
         <ReframedPromptPanel
           reframe={reframe}
@@ -214,7 +326,144 @@ export default function App() {
         />
       </section>
 
-      <section style={{ border: "1px solid #ccc", borderRadius: 8, padding: 12, marginBottom: 12 }}>
+      <section style={cardStyle}>
+        <h2>Mock providers</h2>
+        <p style={{ fontSize: 14 }}>Select providers, then run fanout (uses reframed prompt when available).</p>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {providers.map((p) => (
+            <label key={p.provider_id} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <input
+                type="checkbox"
+                checked={selectedProviderIds.includes(p.provider_id)}
+                onChange={() => toggleProvider(p.provider_id)}
+              />
+              <span>
+                <strong>{p.display_name}</strong> ({p.provider_id}) — {p.cost_category}
+              </span>
+            </label>
+          ))}
+        </div>
+        <button type="button" style={{ marginTop: 12 }} onClick={onFanout} disabled={loading}>
+          Run mock fanout
+        </button>
+      </section>
+
+      <section style={cardStyle}>
+        <h2>Provider outputs</h2>
+        {providerRuns.length === 0 ? (
+          <p>No provider runs yet.</p>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            {providerRuns.map((pr) => (
+              <div
+                key={pr.id}
+                style={{
+                  border: "1px solid #ddd",
+                  borderRadius: 6,
+                  padding: 10,
+                  background: pr.status === "error" ? "#fff5f5" : "#fafafa",
+                }}
+              >
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                  <strong>{pr.provider_id}</strong>
+                  <span>({pr.provider_role})</span>
+                  <span>{pr.status}</span>
+                  {pr.latency_ms != null ? <span>{pr.latency_ms} ms</span> : null}
+                  {pr.output ? (
+                    <button
+                      type="button"
+                      onClick={() => void copyText("output", pr.output ?? "", setError)}
+                    >
+                      Copy output
+                    </button>
+                  ) : null}
+                  {pr.error ? (
+                    <button
+                      type="button"
+                      onClick={() => void copyText("error", pr.error ?? "", setError)}
+                    >
+                      Copy error
+                    </button>
+                  ) : null}
+                </div>
+                {pr.output ? (
+                  <pre style={{ whiteSpace: "pre-wrap", fontSize: 13, marginTop: 8 }}>{pr.output}</pre>
+                ) : null}
+                {pr.error ? (
+                  <pre style={{ color: "crimson", whiteSpace: "pre-wrap", marginTop: 8 }}>{pr.error}</pre>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        )}
+        <button type="button" style={{ marginTop: 12 }} onClick={onSynthesize} disabled={loading}>
+          Synthesize provider outputs
+        </button>
+      </section>
+
+      {synthesis ? (
+        <section style={cardStyle}>
+          <h2>Synthesis</h2>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div>
+              <strong>Best answer</strong>
+              <pre style={{ whiteSpace: "pre-wrap" }}>{synthesis.best_answer}</pre>
+            </div>
+            <div>
+              <strong>Why</strong>
+              <pre style={{ whiteSpace: "pre-wrap" }}>{synthesis.why}</pre>
+            </div>
+            <div>
+              <strong>Important disagreements</strong>
+              <pre style={{ whiteSpace: "pre-wrap" }}>{synthesis.important_disagreements}</pre>
+            </div>
+            <div>
+              <strong>Missing assumptions</strong>
+              <pre style={{ whiteSpace: "pre-wrap" }}>{synthesis.missing_assumptions}</pre>
+            </div>
+            <div>
+              <strong>Confidence</strong> — {synthesis.confidence}
+            </div>
+            <div>
+              <strong>Evidence quality</strong> — {synthesis.evidence_quality}
+            </div>
+            <div>
+              <strong>Risk</strong>
+              <pre style={{ whiteSpace: "pre-wrap" }}>{synthesis.risk}</pre>
+            </div>
+            <div>
+              <strong>Best next action</strong>
+              <pre style={{ whiteSpace: "pre-wrap" }}>{synthesis.best_next_action}</pre>
+            </div>
+            <div>
+              <strong>Compressed output type</strong> — {synthesis.compressed_output_type}
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                void copyText(
+                  "synthesis",
+                  [
+                    synthesis.best_answer,
+                    synthesis.why,
+                    synthesis.important_disagreements,
+                    synthesis.missing_assumptions,
+                    synthesis.confidence,
+                    synthesis.evidence_quality,
+                    synthesis.risk,
+                    synthesis.best_next_action,
+                  ].join("\n\n"),
+                  setError,
+                )
+              }
+            >
+              Copy synthesis
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      <section style={cardStyle}>
         <h2>Implementation Handoff</h2>
         <ImplementationHandoffPanel target={target} onTargetChange={setTarget} task={implementationTask} />
         <button type="button" style={{ marginTop: 10 }} onClick={onGenerateImplementation} disabled={loading}>
@@ -222,7 +471,7 @@ export default function App() {
         </button>
       </section>
 
-      <section style={{ border: "1px solid #ccc", borderRadius: 8, padding: 12, marginBottom: 12 }}>
+      <section style={cardStyle}>
         <h2>Compression</h2>
         <button type="button" onClick={onCompress} disabled={loading}>
           Compress Run to Action
@@ -230,7 +479,7 @@ export default function App() {
         <CompressionPanel result={compression} />
       </section>
 
-      <section style={{ border: "1px solid #ccc", borderRadius: 8, padding: 12, marginBottom: 12 }}>
+      <section style={cardStyle}>
         <h2>Artifacts</h2>
         <ul>
           {artifacts.map((artifact) => (
@@ -241,9 +490,9 @@ export default function App() {
         </ul>
       </section>
 
-      <section style={{ border: "1px solid #ccc", borderRadius: 8, padding: 12, marginBottom: 12 }}>
+      <section style={cardStyle}>
         <h2>Export</h2>
-        <div style={{ display: "flex", gap: 8 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
           <button type="button" onClick={onExportMarkdown} disabled={loading}>
             Export Markdown
           </button>

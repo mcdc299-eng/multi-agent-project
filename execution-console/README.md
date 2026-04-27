@@ -1,14 +1,17 @@
 # Execution Console
 
-Slice 3 includes:
+Slice 4 adds **mock provider fanout** and **deterministic local synthesis** on top of Slice 3:
 
-- FastAPI backend with deterministic local-only endpoints
-- backend pytest tests and verifier script
-- minimal React/Vite frontend shell
-- SQLite persistence for runs/tasks/artifacts
-- markdown/json exports for saved runs
+- FastAPI backend with deterministic local-only endpoints (no external AI calls, no API keys)
+- Mock provider registry (`GET /providers`) and adapters (`mock_architect`, `mock_critic`, `mock_implementer`, plus `mock_faulty` for error-path tests)
+- `POST /runs/{run_id}/fanout` persists rows in `provider_runs`
+- `POST /runs/{run_id}/synthesize` merges successful provider outputs locally and creates a `synthesis_summary` artifact
+- SQLite persistence for runs, implementation tasks, artifacts, and provider runs
+- Markdown/JSON exports include provider runs (and synthesis content under **Synthesis artifacts** in Markdown)
+- React/Vite frontend: provider checkboxes, fanout, provider cards, synthesis panel
+- `pytest` + `scripts/verify_backend.py`
 
-Provider fanout is still intentionally absent.
+**Real** cloud model providers are still intentionally absent; only deterministic mocks are wired.
 
 ## Database
 
@@ -29,6 +32,14 @@ uvicorn app.main:app --reload
 
 Server URL: `http://127.0.0.1:8000`
 
+## Frontend Commands (PowerShell)
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
 ## Endpoints
 
 ### Health
@@ -37,7 +48,13 @@ Server URL: `http://127.0.0.1:8000`
 Invoke-RestMethod -Method GET -Uri "http://127.0.0.1:8000/health"
 ```
 
-### Prompt Reframe
+### List mock providers
+
+```powershell
+Invoke-RestMethod -Method GET -Uri "http://127.0.0.1:8000/providers"
+```
+
+### Prompt Reframe (stateless)
 
 ```powershell
 $body = @{
@@ -49,38 +66,34 @@ $body = @{
 Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8000/prompts/reframe" -ContentType "application/json" -Body $body
 ```
 
-### Implementation Task
+### Create Persisted Run → Reframe → Fanout → Synthesize
 
 ```powershell
-$body = @{
-  reframed_prompt = "Create a FastAPI health endpoint and validate with curl."
-  target = "cursor"
-} | ConvertTo-Json
-
-Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8000/implementation-task" -ContentType "application/json" -Body $body
-```
-
-### Compress Run
-
-```powershell
-$body = @{
-  run_type = "implementation"
-  input_text = "Implement the endpoint and validate with deterministic tests."
-} | ConvertTo-Json
-
-Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8000/runs/compress" -ContentType "application/json" -Body $body
-```
-
-### Create Persisted Run
-
-```powershell
-$body = @{
-  raw_ask = "Build a persisted run and export it."
+$create = @{
+  raw_ask = "Build a small feature with tests and export."
   run_type = "implementation"
   sensitivity = "project-related"
 } | ConvertTo-Json
 
-Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8000/runs" -ContentType "application/json" -Body $body
+$run = Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8000/runs" -ContentType "application/json" -Body $create
+$runId = $run.id
+
+Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8000/runs/$runId/reframe" -ContentType "application/json" -Body "{}"
+
+$fan = @{
+  selected_providers = @("mock_architect", "mock_critic", "mock_implementer")
+  provider_roles = @{
+    mock_architect = "architect"
+    mock_critic = "critic"
+    mock_implementer = "implementer"
+  }
+} | ConvertTo-Json -Depth 5
+
+Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8000/runs/$runId/fanout" -ContentType "application/json" -Body $fan
+
+Invoke-RestMethod -Method GET -Uri "http://127.0.0.1:8000/runs/$runId/provider-runs"
+
+Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8000/runs/$runId/synthesize" -ContentType "application/json" -Body "{}"
 ```
 
 ### Export Persisted Run
@@ -92,10 +105,4 @@ Invoke-RestMethod -Method GET -Uri "http://127.0.0.1:8000/runs/$runId/export/mar
 Invoke-RestMethod -Method GET -Uri "http://127.0.0.1:8000/runs/$runId/export/json"
 ```
 
-## Frontend Commands (PowerShell)
-
-```powershell
-cd frontend
-npm install
-npm run dev
-```
+JSON export `content` includes `run`, `implementation_tasks`, `artifacts`, and `provider_runs`.

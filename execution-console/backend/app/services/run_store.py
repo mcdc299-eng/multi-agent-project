@@ -157,9 +157,14 @@ def _list_implementation_tasks(run_id: str) -> list[dict[str, str]]:
 
 
 def export_run_markdown(run_id: str) -> ExportMarkdownResponse:
+    from app.services.provider_run_store import list_provider_runs
+
     run = get_run(run_id)
     tasks = _list_implementation_tasks(run_id)
     artifacts = list_artifacts(run_id)
+    provider_runs = list_provider_runs(run_id)
+    non_synthesis = [a for a in artifacts if a.artifact_type != "synthesis_summary"]
+    synthesis_only = [a for a in artifacts if a.artifact_type == "synthesis_summary"]
 
     content = [
         f"# Run Export: {run.id}",
@@ -191,24 +196,59 @@ def export_run_markdown(run_id: str) -> ExportMarkdownResponse:
         content.append("")
 
     content.append("## Artifacts")
-    if artifacts:
-        for artifact in artifacts:
+    if non_synthesis:
+        for artifact in non_synthesis:
             content.append(f"### {artifact.artifact_type}: {artifact.title}")
             content.append(artifact.content_markdown)
             content.append("")
     else:
-        content.append("_No artifacts saved_")
+        content.append("_No general artifacts saved_")
+        content.append("")
+
+    content.append("## Provider Runs")
+    if provider_runs:
+        for pr in provider_runs:
+            content.append(f"### {pr.provider_id} ({pr.provider_role}) — {pr.status}")
+            content.append(f"- id: `{pr.id}`")
+            content.append(f"- model: {pr.model or '_none_'}")
+            if pr.latency_ms is not None:
+                content.append(f"- latency_ms: {pr.latency_ms}")
+            if pr.estimated_cost_usd is not None:
+                content.append(f"- estimated_cost_usd: {pr.estimated_cost_usd}")
+            if pr.output:
+                content.append("")
+                content.append(pr.output)
+            if pr.error:
+                content.append("")
+                content.append(f"_Error:_ {pr.error}")
+            content.append("")
+    else:
+        content.append("_No provider runs saved_")
+        content.append("")
+
+    content.append("## Synthesis artifacts")
+    if synthesis_only:
+        for artifact in synthesis_only:
+            content.append(f"### {artifact.title}")
+            content.append(artifact.content_markdown)
+            content.append("")
+    else:
+        content.append("_No synthesis artifacts saved_")
 
     return ExportMarkdownResponse(run_id=run_id, content_markdown="\n".join(content))
 
 
 def export_run_json(run_id: str) -> ExportJsonResponse:
+    from app.services.provider_run_store import list_provider_runs
+
     run = get_run(run_id)
     tasks = _list_implementation_tasks(run_id)
     artifacts = [artifact.model_dump(mode="json") for artifact in list_artifacts(run_id)]
+    provider_runs = [pr.model_dump(mode="json") for pr in list_provider_runs(run_id)]
     content = {
         "run": run.model_dump(mode="json"),
         "implementation_tasks": tasks,
         "artifacts": artifacts,
+        "provider_runs": provider_runs,
     }
     return ExportJsonResponse(run_id=run_id, content=content)

@@ -1,6 +1,6 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Body, FastAPI
 
 from app.config import settings
 from app.models import (
@@ -10,19 +10,28 @@ from app.models import (
     CreateRunRequest,
     ExportJsonResponse,
     ExportMarkdownResponse,
+    FanoutRequest,
+    FanoutResponse,
     HealthResponse,
     ArtifactRecord,
     ImplementationTaskRequest,
     ImplementationTaskResponse,
+    ProviderCapability,
+    ProviderRunRecord,
     SaveImplementationTaskRequest,
     RunRecord,
     ReframeRequest,
     ReframeResponse,
+    SynthesisRequest,
+    SynthesisResponse,
 )
 from app.db import initialize_database
+from app.providers.registry import list_provider_capabilities
 from app.services.compression_service import compress_run
+from app.services.fanout_service import execute_fanout
 from app.services.implementation_handoff import build_implementation_task
 from app.services.prompt_reframer import reframe_prompt
+from app.services.provider_run_store import list_provider_runs
 from app.services.run_store import (
     create_artifact,
     create_run,
@@ -35,6 +44,7 @@ from app.services.run_store import (
     update_run_compression,
     update_run_reframe,
 )
+from app.services.synthesis_service import execute_synthesis
 
 
 @asynccontextmanager
@@ -49,6 +59,11 @@ app = FastAPI(title=settings.api_title, version=settings.api_version, lifespan=l
 @app.get("/health", response_model=HealthResponse)
 def health() -> HealthResponse:
     return HealthResponse(service=settings.service_name)
+
+
+@app.get("/providers", response_model=list[ProviderCapability])
+def providers_list() -> list[ProviderCapability]:
+    return list_provider_capabilities()
 
 
 @app.post("/prompts/reframe", response_model=ReframeResponse)
@@ -121,6 +136,24 @@ def runs_implementation_task(
         content_markdown=result.implementation_prompt,
     )
     return result
+
+
+@app.post("/runs/{run_id}/fanout", response_model=FanoutResponse)
+async def runs_fanout(run_id: str, payload: FanoutRequest) -> FanoutResponse:
+    return await execute_fanout(run_id, payload)
+
+
+@app.get("/runs/{run_id}/provider-runs", response_model=list[ProviderRunRecord])
+def runs_list_provider_runs(run_id: str) -> list[ProviderRunRecord]:
+    return list_provider_runs(run_id)
+
+
+@app.post("/runs/{run_id}/synthesize", response_model=SynthesisResponse)
+def runs_synthesize(
+    run_id: str,
+    payload: SynthesisRequest | None = Body(default=None),
+) -> SynthesisResponse:
+    return execute_synthesis(run_id, payload or SynthesisRequest())
 
 
 @app.post("/runs/{run_id}/artifacts", response_model=ArtifactRecord)

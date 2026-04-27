@@ -93,3 +93,64 @@ export interface ExportJsonResponse {
   run_id: string;
   content: Record<string, unknown>;
 }
+
+export type ProviderType =
+  | "chat_reasoning"
+  | "research"
+  | "implementation_target"
+  | "local_private"
+  | "mock";
+
+export type CostCategory = "free_local" | "low" | "medium" | "high" | "unknown";
+
+export type ProviderRole =
+  | "architect"
+  | "critic"
+  | "synthesizer"
+  | "researcher"
+  | "implementer"
+  | "alternative_perspective";
+
+export interface ProviderCapability {
+  provider_id: string;
+  display_name: string;
+  provider_type: ProviderType;
+  supports_streaming: boolean;
+  supports_files: boolean;
+  supports_web: boolean;
+  supports_code_execution: boolean;
+  requires_external_network: boolean;
+  cost_category: CostCategory;
+}
+
+export interface ProviderRunRecord {
+  id: string;
+  run_id: string;
+  provider_id: string;
+  provider_role: ProviderRole;
+  model: string | null;
+  status: string;
+  output: string | null;
+  error: string | null;
+  latency_ms: number | null;
+  estimated_cost_usd: number | null;
+  created_at: string;
+}
+
+export interface FanoutResponse {
+  run_id: string;
+  provider_runs: ProviderRunRecord[];
+}
+
+export interface SynthesisResponse {
+  run_id: string;
+  best_answer: string;
+  why: string;
+  important_disagreements: string;
+  missing_assumptions: string;
+  confidence: string;
+  evidence_quality: string;
+  risk: string;
+  best_next_action: string;
+  compressed_output_type: string;
+}

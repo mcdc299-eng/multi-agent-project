@@ -27,6 +27,24 @@ ArtifactType = Literal[
     "synthesis_summary",
 ]
 
+ProviderType = Literal[
+    "chat_reasoning",
+    "research",
+    "implementation_target",
+    "local_private",
+    "mock",
+]
+CostCategory = Literal["free_local", "low", "medium", "high", "unknown"]
+
+ProviderRole = Literal[
+    "architect",
+    "critic",
+    "synthesizer",
+    "researcher",
+    "implementer",
+    "alternative_perspective",
+]
+
 
 class HealthResponse(BaseModel):
     status: str = "ok"
@@ -136,3 +154,64 @@ class ExportMarkdownResponse(BaseModel):
 class ExportJsonResponse(BaseModel):
     run_id: str
     content: dict[str, Any]
+
+
+class ProviderCapability(BaseModel):
+    provider_id: str
+    display_name: str
+    provider_type: ProviderType
+    supports_streaming: bool
+    supports_files: bool
+    supports_web: bool
+    supports_code_execution: bool
+    requires_external_network: bool
+    cost_category: CostCategory
+
+
+class ProviderCallResult(BaseModel):
+    """Result of a single mock/local provider invocation (no external I/O)."""
+
+    output: str | None = None
+    error: str | None = None
+    latency_ms: int = 0
+
+
+class ProviderRunRecord(BaseModel):
+    id: str
+    run_id: str
+    provider_id: str
+    provider_role: ProviderRole
+    model: str | None = None
+    status: str
+    output: str | None = None
+    error: str | None = None
+    latency_ms: int | None = None
+    estimated_cost_usd: float | None = None
+    created_at: datetime
+
+
+class FanoutRequest(BaseModel):
+    selected_providers: list[str] = Field(min_length=1)
+    provider_roles: dict[str, ProviderRole] | None = None
+
+
+class FanoutResponse(BaseModel):
+    run_id: str
+    provider_runs: list[ProviderRunRecord]
+
+
+class SynthesisRequest(BaseModel):
+    provider_run_ids: list[str] | None = None
+
+
+class SynthesisResponse(BaseModel):
+    run_id: str
+    best_answer: str
+    why: str
+    important_disagreements: str
+    missing_assumptions: str
+    confidence: str
+    evidence_quality: str
+    risk: str
+    best_next_action: str
+    compressed_output_type: CompressedOutputType

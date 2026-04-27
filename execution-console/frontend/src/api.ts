@@ -3,12 +3,17 @@ import type {
   CompressionResponse,
   ExportJsonResponse,
   ExportMarkdownResponse,
+  FanoutResponse,
   ImplementationTarget,
   ImplementationTaskResponse,
+  ProviderCapability,
+  ProviderRole,
+  ProviderRunRecord,
   ReframeResponse,
   RunRecord,
   RunType,
   Sensitivity,
+  SynthesisResponse,
 } from "./types";
 
 const BASE_URL = "http://127.0.0.1:8000";
@@ -92,4 +97,28 @@ export function exportRunMarkdown(runId: string): Promise<ExportMarkdownResponse
 
 export function exportRunJson(runId: string): Promise<ExportJsonResponse> {
   return getJson<ExportJsonResponse>(`/runs/${runId}/export/json`);
+}
+
+export function listProviders(): Promise<ProviderCapability[]> {
+  return getJson<ProviderCapability[]>("/providers");
+}
+
+export function fanoutRun(
+  runId: string,
+  selectedProviders: string[],
+  providerRoles: Record<string, ProviderRole>,
+): Promise<FanoutResponse> {
+  return postJson<FanoutResponse>(`/runs/${runId}/fanout`, {
+    selected_providers: selectedProviders,
+    provider_roles: providerRoles,
+  });
+}
+
+export function listProviderRuns(runId: string): Promise<ProviderRunRecord[]> {
+  return getJson<ProviderRunRecord[]>(`/runs/${runId}/provider-runs`);
+}
+
+export function synthesizeRun(runId: string, providerRunIds?: string[]): Promise<SynthesisResponse> {
+  const body = providerRunIds?.length ? { provider_run_ids: providerRunIds } : {};
+  return postJson<SynthesisResponse>(`/runs/${runId}/synthesize`, body);
 }

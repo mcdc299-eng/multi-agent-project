@@ -2,24 +2,25 @@
 
 This repository contains early slices of a **Multi-Agent Execution Console**.
 
-Implemented in Slice 1, Slice 2, and Slice 3:
+Implemented through Slice 4:
 
 - prompt reframing (deterministic/template-based)
 - implementation-task generation for coding assistants
 - local-only run compression
 - backend tests and verifier script
-- minimal React/Vite frontend shell
-- local SQLite persistence for runs/tasks/artifacts
-- markdown/json export endpoints
+- React/Vite frontend
+- local SQLite persistence for runs, tasks, artifacts, and **provider runs**
+- markdown/json export endpoints (including provider runs)
+- **Slice 4:** mock provider registry, deterministic mock fanout (`POST /runs/{run_id}/fanout`), persisted provider runs, and **local deterministic synthesis** (`POST /runs/{run_id}/synthesize`) with `synthesis_summary` artifacts — **no external AI APIs or API keys**
 
-Current scope intentionally excludes provider fanout, LibreChat/Open WebUI integration, browser automation, unofficial APIs, auth, and public exposure.
+Current scope still excludes real external providers (OpenAI, Anthropic, Gemini, etc.), LibreChat/Open WebUI integration, browser automation, auth, and public exposure.
 
 ## Repository Layout
 
 - `docs/`: product and architecture decisions for MVP direction
 - `foundation/`: notes for evaluating existing open-source interfaces
 - `execution-console/backend/`: FastAPI service, tests, verifier script
-- `execution-console/frontend/`: React + Vite + TypeScript local UI shell
+- `execution-console/frontend/`: React + Vite + TypeScript local UI
 
 ## Database Location
 
@@ -46,9 +47,10 @@ npm install
 npm run dev
 ```
 
-## API Endpoints (Current)
+## API Endpoints (Slice 4)
 
 - `GET /health`
+- `GET /providers` — mock provider capabilities
 - `POST /prompts/reframe`
 - `POST /implementation-task`
 - `POST /runs/compress`
@@ -57,22 +59,38 @@ npm run dev
 - `GET /runs/{run_id}`
 - `POST /runs/{run_id}/reframe`
 - `POST /runs/{run_id}/compress`
+- `POST /runs/{run_id}/fanout` — mock providers only; persists `provider_runs`
+- `GET /runs/{run_id}/provider-runs`
+- `POST /runs/{run_id}/synthesize` — deterministic local synthesis; creates `synthesis_summary` artifact
 - `POST /runs/{run_id}/implementation-task`
 - `POST /runs/{run_id}/artifacts`
 - `GET /runs/{run_id}/artifacts`
 - `GET /runs/{run_id}/export/markdown`
 - `GET /runs/{run_id}/export/json`
 
-## Export Examples (PowerShell)
+## Fanout Example (PowerShell)
 
 ```powershell
-# Replace with a real run id
-$runId = "RUN_ID_HERE"
+$runId = "YOUR_RUN_ID"
+$body = @{
+  selected_providers = @("mock_architect", "mock_critic", "mock_implementer")
+  provider_roles = @{
+    mock_architect = "architect"
+    mock_critic = "critic"
+    mock_implementer = "implementer"
+  }
+} | ConvertTo-Json -Depth 5
 
-Invoke-RestMethod -Method GET -Uri "http://127.0.0.1:8000/runs/$runId/export/markdown"
-Invoke-RestMethod -Method GET -Uri "http://127.0.0.1:8000/runs/$runId/export/json"
+Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8000/runs/$runId/fanout" -ContentType "application/json" -Body $body
 ```
 
-Provider fanout is still intentionally absent in this slice.
+## Synthesis Example (PowerShell)
 
-See `execution-console/README.md` for request/response examples.
+```powershell
+$runId = "YOUR_RUN_ID"
+Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8000/runs/$runId/synthesize" -ContentType "application/json" -Body "{}"
+```
+
+Real external provider calls remain **intentionally absent**; Slice 4 uses deterministic mocks only.
+
+See `execution-console/README.md` for more examples.

@@ -95,6 +95,8 @@ def test_export_markdown_includes_sections(client: TestClient) -> None:
     assert "Reframed Prompt" in content
     assert "Compression" in content
     assert "Implementation Tasks" in content
+    assert "## Provider Runs" in content
+    assert "## Synthesis artifacts" in content
 
 
 def test_export_json_returns_structured_content(client: TestClient) -> None:
@@ -106,6 +108,8 @@ def test_export_json_returns_structured_content(client: TestClient) -> None:
     assert "run" in content
     assert "implementation_tasks" in content
     assert "artifacts" in content
+    assert "provider_runs" in content
+    assert content["provider_runs"] == []
 
 
 def test_invalid_run_id_returns_404(client: TestClient) -> None:
