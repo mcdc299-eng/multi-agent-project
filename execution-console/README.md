@@ -1,22 +1,16 @@
 # Execution Console
 
-Slice 4 adds **mock provider fanout** and **deterministic local synthesis** on top of Slice 3:
+## Slice 5
 
-- FastAPI backend with deterministic local-only endpoints (no external AI calls, no API keys)
-- Mock provider registry (`GET /providers`) and adapters (`mock_architect`, `mock_critic`, `mock_implementer`, plus `mock_faulty` for error-path tests)
-- `POST /runs/{run_id}/fanout` persists rows in `provider_runs`
-- `POST /runs/{run_id}/synthesize` merges successful provider outputs locally and creates a `synthesis_summary` artifact
-- SQLite persistence for runs, implementation tasks, artifacts, and provider runs
-- Markdown/JSON exports include provider runs (and synthesis content under **Synthesis artifacts** in Markdown)
-- React/Vite frontend: provider checkboxes, fanout, provider cards, synthesis panel
-- `pytest` + `scripts/verify_backend.py`
-
-**Real** cloud model providers are still intentionally absent; only deterministic mocks are wired.
+- **Mocks:** always available (`mock_architect`, `mock_critic`, `mock_implementer`, `mock_faulty`); deterministic, no network.
+- **Real providers (opt-in):** `openai_responses` (OpenAI Responses API), `anthropic_messages` (Anthropic Messages API), official Python SDKs only.
+- **Gating:** `ENABLE_REAL_PROVIDERS=true` **and** the matching API key must be set on the **server**. Otherwise adapters return a disabled error and **no outbound call** is made.
+- **Secrets:** use `backend/.env` from `.env.example`; never commit `.env`. The frontend never receives API keys.
 
 ## Database
 
-- Default SQLite DB path: `backend/data/execution_console.db`
-- Test isolation path override: `EXECUTION_CONSOLE_DB_PATH`
+- Default SQLite: `backend/data/execution_console.db`
+- Tests / verifier: `EXECUTION_CONSOLE_DB_PATH`
 
 ## Backend Commands (PowerShell)
 
@@ -30,7 +24,7 @@ python scripts\verify_backend.py
 uvicorn app.main:app --reload
 ```
 
-Server URL: `http://127.0.0.1:8000`
+Server: `http://127.0.0.1:8000`
 
 ## Frontend Commands (PowerShell)
 
@@ -40,47 +34,36 @@ npm install
 npm run dev
 ```
 
-## Endpoints
+## Environment
 
-### Health
+Example file: `backend/.env.example`
 
-```powershell
-Invoke-RestMethod -Method GET -Uri "http://127.0.0.1:8000/health"
+```env
+OPENAI_API_KEY=
+OPENAI_MODEL=gpt-5.2
+ANTHROPIC_API_KEY=
+ANTHROPIC_MODEL=claude-sonnet-4-5
+ENABLE_REAL_PROVIDERS=false
 ```
 
-### List mock providers
+- **Mock-only:** leave `ENABLE_REAL_PROVIDERS=false` (or unset) and/or leave keys blank. Tests and the default verifier use this mode; **no real network calls** in `pytest`.
+- **Real providers:** set keys and `ENABLE_REAL_PROVIDERS=true`, restart `uvicorn`. Optional: run `python scripts\verify_backend.py` with those variables set in the shell to attempt the optional live smoke step (see script output; failures are WARN only).
+
+## Endpoints
+
+### Providers
 
 ```powershell
 Invoke-RestMethod -Method GET -Uri "http://127.0.0.1:8000/providers"
 ```
 
-### Prompt Reframe (stateless)
+Response entries include `configured`, `enabled`, and `disabled_reason` (no key material).
+
+### Fanout (mock example)
 
 ```powershell
+$runId = "YOUR_RUN_ID"
 $body = @{
-  raw_ask = "Help me ship a small FastAPI endpoint with tests"
-  run_type = "implementation"
-  sensitivity = "project-related"
-} | ConvertTo-Json
-
-Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8000/prompts/reframe" -ContentType "application/json" -Body $body
-```
-
-### Create Persisted Run → Reframe → Fanout → Synthesize
-
-```powershell
-$create = @{
-  raw_ask = "Build a small feature with tests and export."
-  run_type = "implementation"
-  sensitivity = "project-related"
-} | ConvertTo-Json
-
-$run = Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8000/runs" -ContentType "application/json" -Body $create
-$runId = $run.id
-
-Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8000/runs/$runId/reframe" -ContentType "application/json" -Body "{}"
-
-$fan = @{
   selected_providers = @("mock_architect", "mock_critic", "mock_implementer")
   provider_roles = @{
     mock_architect = "architect"
@@ -89,20 +72,24 @@ $fan = @{
   }
 } | ConvertTo-Json -Depth 5
 
-Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8000/runs/$runId/fanout" -ContentType "application/json" -Body $fan
+Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8000/runs/$runId/fanout" -ContentType "application/json" -Body $body
+```
 
-Invoke-RestMethod -Method GET -Uri "http://127.0.0.1:8000/runs/$runId/provider-runs"
+### Fanout (real providers — only when enabled on server)
 
+Use `openai_responses` and/or `anthropic_messages` in `selected_providers` with appropriate `provider_roles`. If the provider is disabled, the run row will have `status: "error"` and an explanatory message, without failing the whole fanout.
+
+### Synthesis
+
+```powershell
 Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8000/runs/$runId/synthesize" -ContentType "application/json" -Body "{}"
 ```
 
-### Export Persisted Run
+### Exports
 
 ```powershell
-$runId = "RUN_ID_HERE"
-
 Invoke-RestMethod -Method GET -Uri "http://127.0.0.1:8000/runs/$runId/export/markdown"
 Invoke-RestMethod -Method GET -Uri "http://127.0.0.1:8000/runs/$runId/export/json"
 ```
 
-JSON export `content` includes `run`, `implementation_tasks`, `artifacts`, and `provider_runs`.
+JSON `content` includes `provider_runs` (no API keys).

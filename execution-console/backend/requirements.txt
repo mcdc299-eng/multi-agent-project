@@ -3,3 +3,6 @@ uvicorn
 pydantic
 pytest
 httpx
+openai
+anthropic
+python-dotenv

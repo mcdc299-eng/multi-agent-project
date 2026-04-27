@@ -21,157 +21,260 @@ def _check(name: str, condition: bool, detail: str = "") -> bool:
     return False
 
 
-def main() -> int:
-    with TemporaryDirectory() as temp_dir:
-        os.environ["EXECUTION_CONSOLE_DB_PATH"] = str(Path(temp_dir) / "verify_execution_console.db")
-        with TestClient(app) as client:
-            ok = True
+def _truthy_env(value: str | None) -> bool:
+    if value is None:
+        return False
+    return value.strip().lower() in ("1", "true", "yes", "on")
 
-            health = client.get("/health")
-            ok &= _check(
-                "GET /health",
-                health.status_code == 200
-                and health.json().get("status") == "ok"
-                and health.json().get("service") == "execution-console",
-                detail=f"status={health.status_code}, body={health.text}",
-            )
 
-            providers = client.get("/providers")
-            prov_json = providers.json() if providers.status_code == 200 else []
-            prov_ids = {p.get("provider_id") for p in prov_json} if isinstance(prov_json, list) else set()
-            ok &= _check(
-                "GET /providers",
-                providers.status_code == 200
-                and {"mock_architect", "mock_critic", "mock_implementer"}.issubset(prov_ids)
-                and all(p.get("requires_external_network") is False for p in prov_json),
-                detail=f"status={providers.status_code}, body={providers.text}",
-            )
+def _optional_real_provider_smoke() -> None:
+    """Best-effort live call when caller had keys + ENABLE_REAL_PROVIDERS; never required for exit 0."""
+    if not _truthy_env(os.environ.get("ENABLE_REAL_PROVIDERS")):
+        print("SKIP: optional real provider smoke (ENABLE_REAL_PROVIDERS not true in restored env)")
+        return
+    okey = (os.environ.get("OPENAI_API_KEY") or "").strip()
+    akey = (os.environ.get("ANTHROPIC_API_KEY") or "").strip()
+    if not okey or not akey:
+        print("SKIP: optional real provider smoke (missing OPENAI_API_KEY or ANTHROPIC_API_KEY)")
+        return
 
-            create_run = client.post(
-                "/runs",
-                json={
-                    "raw_ask": "Create a persisted run and exercise mock provider fanout plus synthesis.",
-                    "run_type": "implementation",
-                    "sensitivity": "project-related",
-                },
-            )
-            run_id = create_run.json().get("id") if create_run.status_code == 200 else ""
-            ok &= _check(
-                "POST /runs",
-                create_run.status_code == 200 and bool(run_id),
-                detail=f"status={create_run.status_code}, body={create_run.text}",
-            )
-
-            reframe = client.post(f"/runs/{run_id}/reframe")
-            ok &= _check(
-                "POST /runs/{run_id}/reframe",
-                reframe.status_code == 200 and "reframed_prompt" in reframe.json(),
-                detail=f"status={reframe.status_code}, body={reframe.text}",
-            )
-
-            fanout = client.post(
-                f"/runs/{run_id}/fanout",
-                json={
-                    "selected_providers": ["mock_architect", "mock_critic", "mock_implementer"],
-                    "provider_roles": {
-                        "mock_architect": "architect",
-                        "mock_critic": "critic",
-                        "mock_implementer": "implementer",
+    print("INFO: optional real provider smoke (live network) starting...")
+    try:
+        with TemporaryDirectory() as temp_dir:
+            os.environ["EXECUTION_CONSOLE_DB_PATH"] = str(Path(temp_dir) / "verify_real_smoke.db")
+            with TestClient(app) as client:
+                cr = client.post(
+                    "/runs",
+                    json={
+                        "raw_ask": "Reply with exactly: smoke-ok",
+                        "run_type": "implementation",
+                        "sensitivity": "shareable",
                     },
-                },
-            )
-            fan_json = fanout.json() if fanout.status_code == 200 else {}
-            ok &= _check(
-                "POST /runs/{run_id}/fanout",
-                fanout.status_code == 200
-                and len(fan_json.get("provider_runs", [])) == 3
-                and all(r.get("status") == "ok" for r in fan_json.get("provider_runs", [])),
-                detail=f"status={fanout.status_code}, body={fanout.text}",
-            )
-
-            pr_list = client.get(f"/runs/{run_id}/provider-runs")
-            ok &= _check(
-                "GET /runs/{run_id}/provider-runs",
-                pr_list.status_code == 200 and len(pr_list.json()) == 3,
-                detail=f"status={pr_list.status_code}, body={pr_list.text}",
-            )
-
-            synthesize = client.post(f"/runs/{run_id}/synthesize", json={})
-            syn = synthesize.json() if synthesize.status_code == 200 else {}
-            ok &= _check(
-                "POST /runs/{run_id}/synthesize",
-                synthesize.status_code == 200
-                and syn.get("best_answer")
-                and syn.get("evidence_quality", "").startswith("mock_deterministic_local"),
-                detail=f"status={synthesize.status_code}, body={synthesize.text}",
-            )
-
-            arts = client.get(f"/runs/{run_id}/artifacts")
-            ok &= _check(
-                "synthesis_summary artifact exists",
-                arts.status_code == 200
-                and any(a.get("artifact_type") == "synthesis_summary" for a in arts.json()),
-                detail=f"status={arts.status_code}, body={arts.text}",
-            )
-
-            markdown_export = client.get(f"/runs/{run_id}/export/markdown")
-            md_text = markdown_export.json().get("content_markdown", "") if markdown_export.status_code == 200 else ""
-            ok &= _check(
-                "GET /runs/{run_id}/export/markdown includes provider runs",
-                markdown_export.status_code == 200
-                and "content_markdown" in markdown_export.json()
-                and "## Provider Runs" in md_text
-                and "mock_architect" in md_text,
-                detail=f"status={markdown_export.status_code}, body={markdown_export.text}",
-            )
-
-            json_export = client.get(f"/runs/{run_id}/export/json")
-            j_body = json_export.json() if json_export.status_code == 200 else {}
-            content = j_body.get("content") or {}
-            ok &= _check(
-                "GET /runs/{run_id}/export/json includes provider_runs",
-                json_export.status_code == 200
-                and "content" in j_body
-                and "provider_runs" in content
-                and len(content.get("provider_runs", [])) >= 3,
-                detail=f"status={json_export.status_code}, body={json_export.text}",
-            )
-
-            compress = client.post(f"/runs/{run_id}/compress")
-            ok &= _check(
-                "POST /runs/{run_id}/compress",
-                compress.status_code == 200
-                and compress.json().get("compressed_output_type") == "implementation_task",
-                detail=f"status={compress.status_code}, body={compress.text}",
-            )
-
-            implementation = client.post(
-                f"/runs/{run_id}/implementation-task",
-                json={"target": "cursor"},
-            )
-            ok &= _check(
-                "POST /runs/{run_id}/implementation-task",
-                implementation.status_code == 200
-                and implementation.json().get("target") == "cursor",
-                detail=f"status={implementation.status_code}, body={implementation.text}",
-            )
-
-            artifacts = client.get(f"/runs/{run_id}/artifacts")
-            ok &= _check(
-                "GET /runs/{run_id}/artifacts",
-                artifacts.status_code == 200 and len(artifacts.json()) >= 1,
-                detail=f"status={artifacts.status_code}, body={artifacts.text}",
-            )
-
+                )
+                if cr.status_code != 200:
+                    print(f"WARN: optional smoke create run failed: {cr.text}")
+                    return
+                run_id = cr.json()["id"]
+                rf = client.post(f"/runs/{run_id}/reframe")
+                if rf.status_code != 200:
+                    print(f"WARN: optional smoke reframe failed: {rf.text}")
+                    return
+                fan = client.post(
+                    f"/runs/{run_id}/fanout",
+                    json={
+                        "selected_providers": ["openai_responses", "anthropic_messages"],
+                        "provider_roles": {
+                            "openai_responses": "implementer",
+                            "anthropic_messages": "critic",
+                        },
+                    },
+                )
+                if fan.status_code != 200:
+                    print(f"WARN: optional smoke fanout failed: {fan.text}")
+                    return
+                rows = fan.json().get("provider_runs", [])
+                if len(rows) != 2:
+                    print(f"WARN: optional smoke expected 2 provider runs, got {len(rows)}")
+                    return
+                if any(r.get("status") != "success" for r in rows):
+                    print(f"WARN: optional smoke had non-success rows: {rows}")
+                    return
+        print("PASS: optional real provider smoke (live network)")
+    except Exception as exc:  # noqa: BLE001
+        print(f"WARN: optional real provider smoke error: {exc}")
+    finally:
         os.environ.pop("EXECUTION_CONSOLE_DB_PATH", None)
 
-        if ok:
+
+def main() -> int:
+    env_snapshot = {
+        "OPENAI_API_KEY": os.environ.get("OPENAI_API_KEY"),
+        "ANTHROPIC_API_KEY": os.environ.get("ANTHROPIC_API_KEY"),
+        "ENABLE_REAL_PROVIDERS": os.environ.get("ENABLE_REAL_PROVIDERS"),
+    }
+    os.environ.pop("OPENAI_API_KEY", None)
+    os.environ.pop("ANTHROPIC_API_KEY", None)
+    os.environ["ENABLE_REAL_PROVIDERS"] = "false"
+
+    try:
+        with TemporaryDirectory() as temp_dir:
+            os.environ["EXECUTION_CONSOLE_DB_PATH"] = str(Path(temp_dir) / "verify_execution_console.db")
+            with TestClient(app) as client:
+                ok = True
+
+                health = client.get("/health")
+                ok &= _check(
+                    "GET /health",
+                    health.status_code == 200
+                    and health.json().get("status") == "ok"
+                    and health.json().get("service") == "execution-console",
+                    detail=f"status={health.status_code}, body={health.text}",
+                )
+
+                providers = client.get("/providers")
+                prov_json = providers.json() if providers.status_code == 200 else []
+                prov_by_id = {p.get("provider_id"): p for p in prov_json} if isinstance(prov_json, list) else {}
+                prov_ids = set(prov_by_id.keys())
+                mock_ids = {"mock_architect", "mock_critic", "mock_implementer"}
+                mocks_ok = all(
+                    prov_by_id.get(mid, {}).get("requires_external_network") is False
+                    and prov_by_id.get(mid, {}).get("provider_type") == "mock"
+                    and prov_by_id.get(mid, {}).get("enabled") is True
+                    for mid in mock_ids
+                    if mid in prov_by_id
+                )
+                openai_cap = prov_by_id.get("openai_responses") or {}
+                anth_cap = prov_by_id.get("anthropic_messages") or {}
+                ok &= _check(
+                    "GET /providers (mocks + real entries, real disabled without keys)",
+                    providers.status_code == 200
+                    and mock_ids.issubset(prov_ids)
+                    and "openai_responses" in prov_ids
+                    and "anthropic_messages" in prov_ids
+                    and mocks_ok
+                    and openai_cap.get("enabled") is False
+                    and anth_cap.get("enabled") is False
+                    and openai_cap.get("requires_external_network") is True
+                    and anth_cap.get("requires_external_network") is True
+                    and bool(openai_cap.get("disabled_reason"))
+                    and bool(anth_cap.get("disabled_reason")),
+                    detail=f"status={providers.status_code}, body={providers.text}",
+                )
+
+                create_run = client.post(
+                    "/runs",
+                    json={
+                        "raw_ask": "Create a persisted run and exercise mock provider fanout plus synthesis.",
+                        "run_type": "implementation",
+                        "sensitivity": "project-related",
+                    },
+                )
+                run_id = create_run.json().get("id") if create_run.status_code == 200 else ""
+                ok &= _check(
+                    "POST /runs",
+                    create_run.status_code == 200 and bool(run_id),
+                    detail=f"status={create_run.status_code}, body={create_run.text}",
+                )
+
+                reframe = client.post(f"/runs/{run_id}/reframe")
+                ok &= _check(
+                    "POST /runs/{run_id}/reframe",
+                    reframe.status_code == 200 and "reframed_prompt" in reframe.json(),
+                    detail=f"status={reframe.status_code}, body={reframe.text}",
+                )
+
+                fanout = client.post(
+                    f"/runs/{run_id}/fanout",
+                    json={
+                        "selected_providers": ["mock_architect", "mock_critic", "mock_implementer"],
+                        "provider_roles": {
+                            "mock_architect": "architect",
+                            "mock_critic": "critic",
+                            "mock_implementer": "implementer",
+                        },
+                    },
+                )
+                fan_json = fanout.json() if fanout.status_code == 200 else {}
+                ok &= _check(
+                    "POST /runs/{run_id}/fanout",
+                    fanout.status_code == 200
+                    and len(fan_json.get("provider_runs", [])) == 3
+                    and all(r.get("status") == "success" for r in fan_json.get("provider_runs", [])),
+                    detail=f"status={fanout.status_code}, body={fanout.text}",
+                )
+
+                pr_list = client.get(f"/runs/{run_id}/provider-runs")
+                ok &= _check(
+                    "GET /runs/{run_id}/provider-runs",
+                    pr_list.status_code == 200 and len(pr_list.json()) == 3,
+                    detail=f"status={pr_list.status_code}, body={pr_list.text}",
+                )
+
+                synthesize = client.post(f"/runs/{run_id}/synthesize", json={})
+                syn = synthesize.json() if synthesize.status_code == 200 else {}
+                ok &= _check(
+                    "POST /runs/{run_id}/synthesize",
+                    synthesize.status_code == 200
+                    and syn.get("best_answer")
+                    and syn.get("evidence_quality", "").startswith("mock_deterministic_local"),
+                    detail=f"status={synthesize.status_code}, body={synthesize.text}",
+                )
+
+                arts = client.get(f"/runs/{run_id}/artifacts")
+                ok &= _check(
+                    "synthesis_summary artifact exists",
+                    arts.status_code == 200
+                    and any(a.get("artifact_type") == "synthesis_summary" for a in arts.json()),
+                    detail=f"status={arts.status_code}, body={arts.text}",
+                )
+
+                markdown_export = client.get(f"/runs/{run_id}/export/markdown")
+                md_text = markdown_export.json().get("content_markdown", "") if markdown_export.status_code == 200 else ""
+                ok &= _check(
+                    "GET /runs/{run_id}/export/markdown includes provider runs",
+                    markdown_export.status_code == 200
+                    and "content_markdown" in markdown_export.json()
+                    and "## Provider Runs" in md_text
+                    and "mock_architect" in md_text,
+                    detail=f"status={markdown_export.status_code}, body={markdown_export.text}",
+                )
+
+                json_export = client.get(f"/runs/{run_id}/export/json")
+                j_body = json_export.json() if json_export.status_code == 200 else {}
+                content = j_body.get("content") or {}
+                ok &= _check(
+                    "GET /runs/{run_id}/export/json includes provider_runs",
+                    json_export.status_code == 200
+                    and "content" in j_body
+                    and "provider_runs" in content
+                    and len(content.get("provider_runs", [])) >= 3,
+                    detail=f"status={json_export.status_code}, body={json_export.text}",
+                )
+
+                compress = client.post(f"/runs/{run_id}/compress")
+                ok &= _check(
+                    "POST /runs/{run_id}/compress",
+                    compress.status_code == 200
+                    and compress.json().get("compressed_output_type") == "implementation_task",
+                    detail=f"status={compress.status_code}, body={compress.text}",
+                )
+
+                implementation = client.post(
+                    f"/runs/{run_id}/implementation-task",
+                    json={"target": "cursor"},
+                )
+                ok &= _check(
+                    "POST /runs/{run_id}/implementation-task",
+                    implementation.status_code == 200
+                    and implementation.json().get("target") == "cursor",
+                    detail=f"status={implementation.status_code}, body={implementation.text}",
+                )
+
+                artifacts = client.get(f"/runs/{run_id}/artifacts")
+                ok &= _check(
+                    "GET /runs/{run_id}/artifacts",
+                    artifacts.status_code == 200 and len(artifacts.json()) >= 1,
+                    detail=f"status={artifacts.status_code}, body={artifacts.text}",
+                )
+
+            os.environ.pop("EXECUTION_CONSOLE_DB_PATH", None)
+
+            if not ok:
+                print("FAIL: backend verification failed")
+                return 1
+
             print("PASS: backend verification complete")
             return 0
-
-        print("FAIL: backend verification failed")
-        return 1
+    finally:
+        for key, val in env_snapshot.items():
+            if val is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = val
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    code = main()
+    if code == 0:
+        _optional_real_provider_smoke()
+    sys.exit(code)

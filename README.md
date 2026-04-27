@@ -2,30 +2,37 @@
 
 This repository contains early slices of a **Multi-Agent Execution Console**.
 
-Implemented through Slice 4:
+Implemented through **Slice 5**:
 
-- prompt reframing (deterministic/template-based)
-- implementation-task generation for coding assistants
-- local-only run compression
-- backend tests and verifier script
-- React/Vite frontend
-- local SQLite persistence for runs, tasks, artifacts, and **provider runs**
-- markdown/json export endpoints (including provider runs)
-- **Slice 4:** mock provider registry, deterministic mock fanout (`POST /runs/{run_id}/fanout`), persisted provider runs, and **local deterministic synthesis** (`POST /runs/{run_id}/synthesize`) with `synthesis_summary` artifacts — **no external AI APIs or API keys**
+- Slices 1–4: prompt reframing, compression, SQLite persistence, artifacts, mock provider fanout, local synthesis, exports.
+- **Slice 5:** **opt-in** real providers using official SDKs only:
+  - **OpenAI** — Responses API (`openai` package), provider id `openai_responses`
+  - **Anthropic** — Messages API (`anthropic` package), provider id `anthropic_messages`
+- Real calls require `ENABLE_REAL_PROVIDERS=true` **and** API keys in server environment (see `execution-console/backend/.env.example`). **No keys are committed.** Keys are never sent to the frontend.
+- **Mock providers** remain the default for tests and for `ENABLE_REAL_PROVIDERS=false`.
 
-Current scope still excludes real external providers (OpenAI, Anthropic, Gemini, etc.), LibreChat/Open WebUI integration, browser automation, auth, and public exposure.
+Still excluded: Gemini, Perplexity, Grok, Copilot APIs, LibreChat/Open WebUI, browser automation, auth, and public exposure.
 
 ## Repository Layout
 
-- `docs/`: product and architecture decisions for MVP direction
-- `foundation/`: notes for evaluating existing open-source interfaces
-- `execution-console/backend/`: FastAPI service, tests, verifier script
-- `execution-console/frontend/`: React + Vite + TypeScript local UI
+- `docs/`: product, architecture, **`SECURITY_NOTES.md`**
+- `foundation/`: evaluation notes
+- `execution-console/backend/`: FastAPI, tests, verifier
+- `execution-console/frontend/`: React + Vite + TypeScript UI
 
 ## Database Location
 
-- SQLite file: `execution-console/backend/data/execution_console.db`
-- For tests/verifier, set `EXECUTION_CONSOLE_DB_PATH` to an isolated temp path.
+- SQLite: `execution-console/backend/data/execution_console.db`
+- Tests / verifier: set `EXECUTION_CONSOLE_DB_PATH` to an isolated path.
+
+## Environment (backend)
+
+Copy `execution-console/backend/.env.example` to `execution-console/backend/.env` (local only).
+
+| Mode | Settings |
+|------|-----------|
+| **Mock-only** (default tests / CI) | `ENABLE_REAL_PROVIDERS=false` or unset; omit or blank API keys. |
+| **Real providers locally** | `ENABLE_REAL_PROVIDERS=true`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` set. |
 
 ## Backend Commands (PowerShell)
 
@@ -39,6 +46,8 @@ python scripts\verify_backend.py
 uvicorn app.main:app --reload
 ```
 
+`verify_backend.py` passes **without** API keys. An **optional** live-network smoke step runs only if restored environment has `ENABLE_REAL_PROVIDERS=true` and both keys; otherwise it prints `SKIP`.
+
 ## Frontend Commands (PowerShell)
 
 ```powershell
@@ -47,50 +56,12 @@ npm install
 npm run dev
 ```
 
-## API Endpoints (Slice 4)
+## API Endpoints (high level)
 
 - `GET /health`
-- `GET /providers` — mock provider capabilities
-- `POST /prompts/reframe`
-- `POST /implementation-task`
-- `POST /runs/compress`
-- `POST /runs`
-- `GET /runs`
-- `GET /runs/{run_id}`
-- `POST /runs/{run_id}/reframe`
-- `POST /runs/{run_id}/compress`
-- `POST /runs/{run_id}/fanout` — mock providers only; persists `provider_runs`
-- `GET /runs/{run_id}/provider-runs`
-- `POST /runs/{run_id}/synthesize` — deterministic local synthesis; creates `synthesis_summary` artifact
-- `POST /runs/{run_id}/implementation-task`
-- `POST /runs/{run_id}/artifacts`
-- `GET /runs/{run_id}/artifacts`
-- `GET /runs/{run_id}/export/markdown`
-- `GET /runs/{run_id}/export/json`
+- `GET /providers` — mocks + real provider metadata (`configured`, `enabled`, `disabled_reason`; **no secrets**)
+- `POST /runs/{run_id}/fanout` — persists `provider_runs` (`status`: `success` or `error`)
+- `POST /runs/{run_id}/synthesize`
+- Plus reframe, compress, implementation-task, artifacts, exports (see `execution-console/README.md`)
 
-## Fanout Example (PowerShell)
-
-```powershell
-$runId = "YOUR_RUN_ID"
-$body = @{
-  selected_providers = @("mock_architect", "mock_critic", "mock_implementer")
-  provider_roles = @{
-    mock_architect = "architect"
-    mock_critic = "critic"
-    mock_implementer = "implementer"
-  }
-} | ConvertTo-Json -Depth 5
-
-Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8000/runs/$runId/fanout" -ContentType "application/json" -Body $body
-```
-
-## Synthesis Example (PowerShell)
-
-```powershell
-$runId = "YOUR_RUN_ID"
-Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8000/runs/$runId/synthesize" -ContentType "application/json" -Body "{}"
-```
-
-Real external provider calls remain **intentionally absent**; Slice 4 uses deterministic mocks only.
-
-See `execution-console/README.md` for more examples.
+See `execution-console/README.md` for PowerShell examples and `docs/SECURITY_NOTES.md` for key handling.

@@ -40,6 +40,8 @@ const DEFAULT_FANOUT_ROLES: Record<string, ProviderRole> = {
   mock_critic: "critic",
   mock_implementer: "implementer",
   mock_faulty: "critic",
+  openai_responses: "architect",
+  anthropic_messages: "implementer",
 };
 
 async function copyText(label: string, text: string, onError: (m: string) => void) {
@@ -94,6 +96,10 @@ export default function App() {
   };
 
   const toggleProvider = (id: string) => {
+    const cap = providers.find((p) => p.provider_id === id);
+    if (cap && !cap.enabled) {
+      return;
+    }
     setSelectedProviderIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
     );
@@ -118,6 +124,12 @@ export default function App() {
       setSynthesis(null);
       setExportMarkdownText("");
       setExportJsonText("");
+      setSelectedProviderIds((sel) => {
+        if (providers.length === 0) {
+          return sel;
+        }
+        return sel.filter((pid) => providers.find((p) => p.provider_id === pid)?.enabled === true);
+      });
       await refreshRuns();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unknown error");
@@ -221,7 +233,9 @@ export default function App() {
     setLoading(true);
     setError(null);
     try {
-      const okRuns = providerRuns.filter((r) => r.status === "ok" && r.output).map((r) => r.id);
+      const okRuns = providerRuns
+        .filter((r) => (r.status === "success" || r.status === "ok") && r.output)
+        .map((r) => r.id);
       const result = await synthesizeRun(
         currentRunId,
         okRuns.length > 0 ? okRuns : undefined,
@@ -279,9 +293,10 @@ export default function App() {
 
   return (
     <main style={{ maxWidth: 980, margin: "0 auto", padding: 16, fontFamily: "Arial, sans-serif" }}>
-      <h1>Multi-Agent Execution Console (Slice 4)</h1>
+      <h1>Multi-Agent Execution Console (Slice 5)</h1>
       <p>
-        Local mock provider fanout and deterministic synthesis. No external AI providers or API keys.
+        Mock fanout works offline. OpenAI and Anthropic are opt-in via server <code>.env</code> only; API keys
+        never leave the backend.
       </p>
 
       <section style={cardStyle}>
@@ -327,24 +342,51 @@ export default function App() {
       </section>
 
       <section style={cardStyle}>
-        <h2>Mock providers</h2>
-        <p style={{ fontSize: 14 }}>Select providers, then run fanout (uses reframed prompt when available).</p>
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <h2>Providers</h2>
+        <p style={{ fontSize: 14 }}>
+          Select providers, then run fanout (uses reframed prompt when available). Disabled providers are shown
+          but cannot be selected until enabled on the server.
+        </p>
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           {providers.map((p) => (
-            <label key={p.provider_id} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <input
-                type="checkbox"
-                checked={selectedProviderIds.includes(p.provider_id)}
-                onChange={() => toggleProvider(p.provider_id)}
-              />
-              <span>
-                <strong>{p.display_name}</strong> ({p.provider_id}) — {p.cost_category}
-              </span>
-            </label>
+            <div
+              key={p.provider_id}
+              style={{
+                border: "1px solid #ddd",
+                borderRadius: 6,
+                padding: 8,
+                background: p.enabled ? "#fff" : "#f5f5f5",
+              }}
+            >
+              <label style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+                <input
+                  type="checkbox"
+                  disabled={!p.enabled || loading}
+                  checked={selectedProviderIds.includes(p.provider_id)}
+                  onChange={() => toggleProvider(p.provider_id)}
+                />
+                <span style={{ flex: 1 }}>
+                  <strong>{p.display_name}</strong>
+                  <div style={{ fontSize: 13, color: "#333" }}>
+                    <code>{p.provider_id}</code> · type: {p.provider_type} · cost: {p.cost_category} · external
+                    net: {p.requires_external_network ? "yes" : "no"}
+                  </div>
+                  <div style={{ fontSize: 13 }}>
+                    <span style={{ color: p.enabled ? "green" : "#888" }}>
+                      {p.enabled ? "Enabled" : "Disabled"}
+                    </span>
+                    {!p.configured ? <span> · not configured</span> : null}
+                  </div>
+                  {!p.enabled && p.disabled_reason ? (
+                    <div style={{ fontSize: 12, color: "#666", marginTop: 4 }}>{p.disabled_reason}</div>
+                  ) : null}
+                </span>
+              </label>
+            </div>
           ))}
         </div>
         <button type="button" style={{ marginTop: 12 }} onClick={onFanout} disabled={loading}>
-          Run mock fanout
+          Run fanout
         </button>
       </section>
 

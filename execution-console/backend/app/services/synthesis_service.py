@@ -70,7 +70,7 @@ def execute_synthesis(run_id: str, payload: SynthesisRequest) -> SynthesisRespon
         if len(selected) != len(wanted):
             raise HTTPException(status_code=404, detail="One or more provider_run_ids were not found for this run")
     else:
-        selected = [r for r in all_runs if r.status == "ok" and r.output]
+        selected = [r for r in all_runs if r.status in ("success", "ok") and r.output]
 
     if not selected:
         raise HTTPException(

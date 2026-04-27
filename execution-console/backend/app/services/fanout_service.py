@@ -12,6 +12,8 @@ _DEFAULT_ROLES: dict[str, ProviderRole] = {
     "mock_critic": "critic",
     "mock_implementer": "implementer",
     "mock_faulty": "critic",
+    "openai_responses": "architect",
+    "anthropic_messages": "implementer",
 }
 
 
@@ -37,7 +39,7 @@ async def execute_fanout(run_id: str, payload: FanoutRequest) -> FanoutResponse:
             )
         try:
             result = await adapter.send_prompt(prompt, role)
-        except Exception as exc:  # noqa: BLE001 — capture any mock/runtime bug without aborting fanout
+        except Exception as exc:  # noqa: BLE001 — capture without aborting fanout
             pr = save_provider_run(
                 run_id=run_id,
                 provider_id=provider_id,
@@ -52,17 +54,25 @@ async def execute_fanout(run_id: str, payload: FanoutRequest) -> FanoutResponse:
             records.append(pr)
             continue
 
-        status = "error" if result.error else "ok"
+        status = "error" if result.error else "success"
+        cap = adapter.capabilities
+        is_mock = cap.provider_type == "mock"
+        est: float | None
+        if status == "success":
+            est = 0.0 if is_mock else None
+        else:
+            est = None
+
         pr = save_provider_run(
             run_id=run_id,
             provider_id=provider_id,
             provider_role=role,
             model=getattr(adapter, "model", None),
             status=status,
-            output=result.output if status == "ok" else None,
+            output=result.output if status == "success" else None,
             error=result.error,
             latency_ms=result.latency_ms,
-            estimated_cost_usd=0.0 if status == "ok" else None,
+            estimated_cost_usd=est,
         )
         records.append(pr)
 

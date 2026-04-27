@@ -121,6 +121,9 @@ export interface ProviderCapability {
   supports_code_execution: boolean;
   requires_external_network: boolean;
   cost_category: CostCategory;
+  configured: boolean;
+  enabled: boolean;
+  disabled_reason?: string | null;
 }
 
 export interface ProviderRunRecord {

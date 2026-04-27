@@ -11,3 +11,5 @@ execution-console/backend/data/*.db-journal
 execution-console/backend/.venv/
 execution-console/frontend/node_modules/
 execution-console/frontend/dist/
+.env
+execution-console/backend/.env

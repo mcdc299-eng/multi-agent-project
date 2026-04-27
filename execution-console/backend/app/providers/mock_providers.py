@@ -27,6 +27,9 @@ class MockProviderBase(ABC):
             supports_code_execution=False,
             requires_external_network=False,
             cost_category="free_local",
+            configured=True,
+            enabled=True,
+            disabled_reason=None,
         )
 
     @property

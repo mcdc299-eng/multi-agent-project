@@ -5,6 +5,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 
+@pytest.fixture(autouse=True)
+def _isolate_real_provider_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Prevent accidental outbound calls if a developer machine has .env keys; tests opt-in explicitly."""
+    monkeypatch.setenv("ENABLE_REAL_PROVIDERS", "false")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+
+
 @pytest.fixture()
 def client(tmp_path: Path) -> TestClient:
     db_path = tmp_path / "test_execution_console.db"

@@ -2,7 +2,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import Body, FastAPI
 
-from app.config import settings
+from app.config import get_settings
 from app.models import (
     CompressRunRequest,
     CompressRunResponse,
@@ -53,12 +53,16 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title=settings.api_title, version=settings.api_version, lifespan=lifespan)
+app = FastAPI(
+    title=get_settings().api_title,
+    version=get_settings().api_version,
+    lifespan=lifespan,
+)
 
 
 @app.get("/health", response_model=HealthResponse)
 def health() -> HealthResponse:
-    return HealthResponse(service=settings.service_name)
+    return HealthResponse(service=get_settings().service_name)
 
 
 @app.get("/providers", response_model=list[ProviderCapability])

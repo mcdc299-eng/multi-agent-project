@@ -14,16 +14,29 @@ def _create_run(client: TestClient) -> str:
     return r.json()["id"]
 
 
-def test_get_providers_lists_mock_capabilities(client: TestClient) -> None:
+def test_get_providers_lists_mock_and_real_capabilities(client: TestClient) -> None:
     r = client.get("/providers")
     assert r.status_code == 200
     caps = r.json()
     ids = {c["provider_id"] for c in caps}
     assert {"mock_architect", "mock_critic", "mock_implementer"}.issubset(ids)
-    for c in caps:
+    assert "openai_responses" in ids
+    assert "anthropic_messages" in ids
+
+    mocks = [c for c in caps if c["provider_type"] == "mock"]
+    for c in mocks:
         assert c["requires_external_network"] is False
-        assert c["provider_type"] == "mock"
         assert c["cost_category"] == "free_local"
+        assert c["configured"] is True
+        assert c["enabled"] is True
+        assert c.get("disabled_reason") is None
+
+    for c in caps:
+        if c["provider_id"] in ("openai_responses", "anthropic_messages"):
+            assert c["requires_external_network"] is True
+            assert c["configured"] is False
+            assert c["enabled"] is False
+            assert c["disabled_reason"]
 
 
 def test_fanout_saves_provider_runs(client: TestClient) -> None:
@@ -43,7 +56,7 @@ def test_fanout_saves_provider_runs(client: TestClient) -> None:
     assert data["run_id"] == run_id
     assert len(data["provider_runs"]) == 3
     for pr in data["provider_runs"]:
-        assert pr["status"] == "ok"
+        assert pr["status"] == "success"
         assert pr["output"]
         assert pr["estimated_cost_usd"] == 0.0
 
@@ -80,7 +93,24 @@ def test_fanout_one_provider_error_continues(client: TestClient) -> None:
     assert len(rows) == 3
     statuses = {r["provider_id"]: r["status"] for r in rows}
     assert statuses["mock_faulty"] == "error"
-    assert statuses["mock_architect"] == "ok"
+    assert statuses["mock_architect"] == "success"
+
+
+def test_fanout_disabled_real_provider_records_error(client: TestClient) -> None:
+    run_id = _create_run(client)
+    client.post(f"/runs/{run_id}/reframe")
+    fan = client.post(
+        f"/runs/{run_id}/fanout",
+        json={
+            "selected_providers": ["openai_responses"],
+            "provider_roles": {"openai_responses": "architect"},
+        },
+    )
+    assert fan.status_code == 200
+    pr = fan.json()["provider_runs"][0]
+    assert pr["provider_id"] == "openai_responses"
+    assert pr["status"] == "error"
+    assert pr["error"]
 
 
 def test_synthesize_creates_response_and_artifact(client: TestClient) -> None:

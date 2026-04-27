@@ -166,6 +166,9 @@ class ProviderCapability(BaseModel):
     supports_code_execution: bool
     requires_external_network: bool
     cost_category: CostCategory
+    configured: bool = True
+    enabled: bool = True
+    disabled_reason: str | None = None
 
 
 class ProviderCallResult(BaseModel):
