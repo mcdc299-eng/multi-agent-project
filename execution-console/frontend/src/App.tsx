@@ -66,22 +66,22 @@ const CHAT_MODES: { value: ChatMode; label: string; hint: string }[] = [
   {
     value: "ask_individually",
     label: "Ask individually",
-    hint: "Each agent answers on its own. Confer later if you want a joint view.",
+    hint: "Each agent answers alone. Use Ask agents to confer when you want a merged recommendation.",
   },
   {
     value: "confer_and_recommend",
     label: "Confer and recommend",
-    hint: "Agents answer, then the system produces a joint recommendation.",
+    hint: "Agents answer, then a joint recommendation is built automatically. For separate opposing views first, choose Debate options.",
   },
   {
     value: "debate_options",
     label: "Debate options",
-    hint: "Same as confer: responses are merged with disagreements called out.",
+    hint: "Agents will present different perspectives. Use Ask agents to confer when you want a final recommendation.",
   },
   {
     value: "solve_together",
     label: "Solve together",
-    hint: "Fanout plus joint recommendation focused on a single path forward.",
+    hint: "Like Confer: fanout then an automatic joint recommendation aimed at one coordinated plan.",
   },
 ];
 
@@ -101,7 +101,7 @@ function mapChatModeToRunType(mode: ChatMode): RunType {
 }
 
 function shouldAutoConfer(mode: ChatMode): boolean {
-  return mode !== "ask_individually";
+  return mode === "confer_and_recommend" || mode === "solve_together";
 }
 
 const fmtDate = (value?: string | null) => {
@@ -244,7 +244,7 @@ export default function App() {
         setError(
           synErr instanceof Error
             ? synErr.message
-            : "Joint recommendation could not be created. Try Confer on recommendation.",
+            : "Joint recommendation could not be created. Try Ask agents to confer below.",
         );
       }
     } else {
@@ -850,8 +850,8 @@ export default function App() {
             <div className="ec-joint-panel">
               <h3 className="ec-subheading">Joint recommendation</h3>
               <p className="ec-help">
-                Agents confer by merging successful replies into one view. You can also run this after &quot;Ask
-                individually.&quot;
+                Agents confer by merging successful replies. This appears automatically after Confer and recommend or
+                Solve together; after Ask individually or Debate options, use Ask agents to confer.
               </p>
               {synthesis ? (
                 <div className="ec-stack">
@@ -913,7 +913,7 @@ export default function App() {
                     )
                   }
                 >
-                  Confer on recommendation
+                  Ask agents to confer
                 </button>
               </div>
             </div>
