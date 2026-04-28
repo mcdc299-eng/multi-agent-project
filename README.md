@@ -2,7 +2,7 @@
 
 This repository contains early slices of a **Multi-Agent Execution Console**.
 
-Implemented through **Slice 10**:
+Implemented through **Slice 11**:
 
 - Slices 1–4: prompt reframing, compression, SQLite persistence, artifacts, mock provider fanout, local synthesis, exports.
 - **Slice 5:** **opt-in** real providers using official SDKs only:
@@ -13,6 +13,7 @@ Implemented through **Slice 10**:
 - **Slice 7:** **Private / LAN / Tailscale-friendly access** (not public): backend **CORS** defaults to local Vite origins only (`EXECUTION_CONSOLE_CORS_ORIGINS` for extra origins), configurable **API base URL** in the frontend (`VITE_EXECUTION_CONSOLE_API_BASE_URL`), helper scripts under `execution-console/scripts/`, and mobile-friendly UI. **No auth** and **no public hosting**—use only on a trusted private network; do not port-forward. See `docs/PHONE_ACCESS_PLAN.md`.
 - **Slice 8:** **Run review and decision records**—every run can be **completed** (or **deferred**) with an explicit `compressed_output_type` in `{ decision, implementation_task, experiment, artifact, behavior_change, defer_with_reason }`. `GET /runs/{id}/review` surfaces a deterministic checklist; `POST /runs/{id}/complete` persists a **decision record**, updates **completion_status** (`completed` or `deferred` for `defer_with_reason`), and creates a **`decision_record` artifact**. Exports include decision records and completion fields. Completion is terminal for MVP: re-completing a closed run returns **409 Conflict** (future slices may add explicit reopen/revision).
 - **Slice 10:** **Single-user authentication gate** for private VPS/public-domain testing. Auth is off by default for local development (`EXECUTION_CONSOLE_AUTH_ENABLED=false`). When enabled, protected endpoints require login via HttpOnly signed session cookie (`/auth/login`, `/auth/logout`, `/auth/status`).
+- **Slice 11:** **Deployment readiness without deploying**: production env template, Docker/compose examples, deployment checklist, risk audit, backup/restore guidance, and preflight/smoke runbook docs.
 - **Mock providers** remain the default for tests and for `ENABLE_REAL_PROVIDERS=false`.
 
 Still excluded: Gemini, Perplexity, Grok, Copilot APIs, LibreChat/Open WebUI, browser automation, multi-user enterprise auth, and production-hardening/public rollout.

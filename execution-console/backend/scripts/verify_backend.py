@@ -129,6 +129,15 @@ def main() -> int:
                     and auth_body.get("authenticated") is True,
                     detail=f"status={auth_status.status_code}, body={auth_status.text}",
                 )
+                preflight = client.get("/ops/preflight")
+                preflight_body = preflight.json() if preflight.status_code == 200 else {}
+                ok &= _check(
+                    "GET /ops/preflight (default mode)",
+                    preflight.status_code == 200
+                    and preflight_body.get("checks", {}).get("auth_enabled") is False
+                    and isinstance(preflight_body.get("warnings"), list),
+                    detail=f"status={preflight.status_code}, body={preflight.text}",
+                )
 
                 _cors_settings = get_settings()
                 print(

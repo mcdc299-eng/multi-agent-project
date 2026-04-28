@@ -51,8 +51,16 @@ Paste resulting hash into `EXECUTION_CONSOLE_AUTH_PASSWORD_HASH`.
 ## 6) Healthcheck review
 
 - Health endpoint: `GET /health` is public by design.
+- Preflight endpoint: `GET /ops/preflight` summarizes auth/cookie/CORS readiness.
 - Compose healthcheck already probes `/health`.
 - Verify health endpoint via proxy after deployment.
+
+Run preflight locally:
+
+```powershell
+cd execution-console\backend
+Invoke-RestMethod -Method GET -Uri "http://127.0.0.1:8000/ops/preflight"
+```
 
 ## 7) SQLite backup and restore
 
@@ -92,4 +100,20 @@ Go only if all true:
 - Frontend build passes (`npm run build`)
 - Auth + HTTPS + CORS settings are configured
 - Backup procedure tested at least once
+
+## 10) Smoke and rollback runbook
+
+Smoke check against running service:
+
+```powershell
+cd execution-console\backend
+python scripts\deploy_smoke.py --base-url "https://your-domain.example" --username "owner" --password "YOUR_PASSWORD"
+```
+
+Rollback baseline:
+
+1. Remove public route to backend in reverse proxy.
+2. Restore previous `.env` values.
+3. Restore latest verified SQLite backup.
+4. Re-run smoke checks on private URL before re-opening traffic.
 

@@ -21,6 +21,7 @@ from app.models import (
     FanoutRequest,
     FanoutResponse,
     HealthResponse,
+    OpsPreflightResponse,
     ArtifactRecord,
     ImplementationTaskRequest,
     ImplementationTaskResponse,
@@ -69,6 +70,7 @@ from app.services.auth_service import (
     require_auth,
     verify_password,
 )
+from app.services.ops_preflight import run_ops_preflight
 from app.services.synthesis_service import execute_synthesis
 
 
@@ -120,6 +122,17 @@ async def auth_gate(request: Request, call_next):
 @app.get("/health", response_model=HealthResponse)
 def health() -> HealthResponse:
     return HealthResponse(service=get_settings().service_name)
+
+
+@app.get("/ops/preflight", response_model=OpsPreflightResponse)
+def ops_preflight() -> OpsPreflightResponse:
+    ready, checks, warnings, recommendations = run_ops_preflight()
+    return OpsPreflightResponse(
+        ready_for_vps_trial=ready,
+        checks=checks,
+        warnings=warnings,
+        recommendations=recommendations,
+    )
 
 
 @app.get("/auth/status", response_model=AuthStatusResponse)

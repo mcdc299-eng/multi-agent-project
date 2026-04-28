@@ -69,6 +69,13 @@ class AuthStatusResponse(BaseModel):
     config_error: str | None = None
 
 
+class OpsPreflightResponse(BaseModel):
+    ready_for_vps_trial: bool
+    checks: dict[str, bool]
+    warnings: list[str]
+    recommendations: list[str]
+
+
 class ReframeRequest(BaseModel):
     raw_ask: str = Field(min_length=5, max_length=5000)
     run_type: RunType
