@@ -62,26 +62,27 @@ const PROVIDER_ROLES: ProviderRole[] = [
   "alternative_perspective",
 ];
 
-const CHAT_MODES: { value: ChatMode; label: string; hint: string }[] = [
+/** User-facing room behavior labels; values stay ChatMode for API mapping. */
+const ROOM_BEHAVIORS: { value: ChatMode; roomLabel: string; hint: string }[] = [
   {
     value: "ask_individually",
-    label: "Ask individually",
-    hint: "Each agent answers alone. Use Ask agents to confer when you want a merged recommendation.",
-  },
-  {
-    value: "confer_and_recommend",
-    label: "Confer and recommend",
-    hint: "Agents answer, then a joint recommendation is built automatically. For separate opposing views first, choose Debate options.",
+    roomLabel: "Agents answer separately",
+    hint: "Each agent replies on its own. Use “Ask agents to confer” for a merged view.",
   },
   {
     value: "debate_options",
-    label: "Debate options",
-    hint: "Agents will present different perspectives. Use Ask agents to confer when you want a final recommendation.",
+    roomLabel: "Agents debate different perspectives",
+    hint: "Agents respond independently; confer manually when you want one recommendation.",
+  },
+  {
+    value: "confer_and_recommend",
+    roomLabel: "Agents confer and recommend",
+    hint: "After replies, a joint recommendation is built automatically.",
   },
   {
     value: "solve_together",
-    label: "Solve together",
-    hint: "Like Confer: fanout then an automatic joint recommendation aimed at one coordinated plan.",
+    roomLabel: "Agents solve toward a next step",
+    hint: "Like confer: joint recommendation focuses on a coordinated plan forward.",
   },
 ];
 
@@ -103,6 +104,13 @@ const AGENT_PRESETS: { key: string; label: string; providerIds: string[] }[] = [
   },
 ];
 
+const EXAMPLE_CHIPS: { label: string; text: string }[] = [
+  { label: "Compare two approaches", text: "Compare two concrete approaches to this problem and call out trade-offs." },
+  { label: "Debate a decision", text: "What are the strongest arguments for and against this decision?" },
+  { label: "Find gaps in my plan", text: "What am I missing or underestimating in this plan?" },
+  { label: "Solve a design problem", text: "Help me refine this design given these constraints." },
+];
+
 function mapChatModeToRunType(mode: ChatMode): RunType {
   switch (mode) {
     case "ask_individually":
@@ -115,6 +123,21 @@ function mapChatModeToRunType(mode: ChatMode): RunType {
       return "implementation";
     default:
       return "implementation";
+  }
+}
+
+function runTypeToChatMode(rt: RunType): ChatMode {
+  switch (rt) {
+    case "research":
+      return "ask_individually";
+    case "critique":
+      return "debate_options";
+    case "decision":
+      return "confer_and_recommend";
+    case "implementation":
+      return "solve_together";
+    default:
+      return "confer_and_recommend";
   }
 }
 
@@ -133,37 +156,9 @@ const fmtDate = (value?: string | null) => {
 function runPreview(run: RunRecord, max = 56): string {
   const t = (run.raw_ask ?? "").trim().replace(/\s+/g, " ");
   if (!t) {
-    return "New message";
+    return "New chat";
   }
   return t.length > max ? `${t.slice(0, max)}…` : t;
-}
-
-function runTypeLabel(runType: RunType): string {
-  switch (runType) {
-    case "research":
-      return "Individual";
-    case "critique":
-      return "Debate";
-    case "decision":
-      return "Confer";
-    case "implementation":
-      return "Solve";
-    default:
-      return runType;
-  }
-}
-
-function completionLabel(status: string): string {
-  if (status === "open") {
-    return "Open";
-  }
-  if (status === "completed") {
-    return "Done";
-  }
-  if (status === "deferred") {
-    return "Deferred";
-  }
-  return status;
 }
 
 function apiBaseShort(): string {
@@ -172,8 +167,19 @@ function apiBaseShort(): string {
     const url = new URL(u);
     return `${url.hostname}:${url.port || (url.protocol === "https:" ? "443" : "80")}`;
   } catch {
-    return u.length > 28 ? `${u.slice(0, 26)}…` : u;
+    return u.length > 24 ? `${u.slice(0, 22)}…` : u;
   }
+}
+
+function agentFriendlyError(displayName: string, err: string): string {
+  const e = err.toLowerCase();
+  if (e.includes("external_provider_blocked")) {
+    return `${displayName} did not run: confirm external agents in Agent room.`;
+  }
+  if (e.includes("provider_disabled")) {
+    return `${displayName} is not available in this environment.`;
+  }
+  return `${displayName} could not finish a reply.`;
 }
 
 export default function App() {
@@ -208,6 +214,7 @@ export default function App() {
   const [providerPolicy, setProviderPolicy] = useState<ProviderPolicyResponse | null>(null);
   const [externalProviderConfirm, setExternalProviderConfirm] = useState(false);
   const [pendingAgentSend, setPendingAgentSend] = useState(false);
+  const [agentRoomOpen, setAgentRoomOpen] = useState(false);
   const [authStatus, setAuthStatus] = useState<AuthStatusResponse | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [loginUsername, setLoginUsername] = useState("");
@@ -257,6 +264,9 @@ export default function App() {
   const selectRun = async (run: RunRecord) => {
     setPendingAgentSend(false);
     setCurrentRunId(run.id);
+    setChatMode(runTypeToChatMode(run.run_type));
+    setSensitivity(run.sensitivity);
+    setAgentPresetKey("custom");
     setReframe(null);
     setEditablePrompt(run.reframed_prompt ?? "");
     setProviderPolicy(null);
@@ -308,7 +318,7 @@ export default function App() {
         (id) => providers.find((p) => p.provider_id === id)?.requires_external_network,
       );
     if (needsExternalConfirm && !externalProviderConfirm) {
-      setError("Confirm external agents in Agent settings, then use Continue to agents.");
+      setError("Confirm external agents in Agent room, then tap Continue.");
       setPendingAgentSend(true);
       return false;
     }
@@ -333,7 +343,7 @@ export default function App() {
         setError(
           synErr instanceof Error
             ? synErr.message
-            : "Joint recommendation could not be created. Try Ask agents to confer.",
+            : "Joint recommendation could not be created. Try “Ask agents to confer”.",
         );
       }
     } else {
@@ -350,7 +360,7 @@ export default function App() {
       return;
     }
     if (selectedProviderIds.length === 0) {
-      setError("Select at least one agent.");
+      setError("Select at least one agent in Agent room.");
       return;
     }
     setLoading(true);
@@ -379,7 +389,7 @@ export default function App() {
       return;
     }
     if (selectedProviderIds.length === 0) {
-      setError("Select at least one agent.");
+      setError("Choose agents in Agent room.");
       return;
     }
     setLoading(true);
@@ -640,8 +650,226 @@ export default function App() {
   };
 
   const currentRun = currentRunId ? runs.find((r) => r.id === currentRunId) : undefined;
-  const modeHint = CHAT_MODES.find((m) => m.value === chatMode)?.hint ?? "";
   const selectedAgentCount = selectedProviderIds.length;
+  const presetLabel =
+    agentPresetKey === "custom"
+      ? `${selectedAgentCount} agents`
+      : AGENT_PRESETS.find((p) => p.key === agentPresetKey)?.label ?? "Custom";
+  const behaviorLabel = ROOM_BEHAVIORS.find((r) => r.value === chatMode)?.roomLabel ?? "";
+  const roomSummary = `${presetLabel} · ${behaviorLabel} · ${sensitivity}`;
+
+  const agentRoomPanel = (
+    <div className="ec-agent-room-inner">
+      <div className="ec-agent-room-header">
+        <h2 id="agent-room-title" className="ec-agent-room-title">
+          Agent room
+        </h2>
+        <button
+          type="button"
+          className="ec-btn ec-btn-ghost ec-agent-room-close"
+          onClick={() => setAgentRoomOpen(false)}
+          aria-label="Close Agent room"
+        >
+          Close
+        </button>
+      </div>
+      <p className="ec-agent-room-intro">
+        Who is in the room, how they behave, and how carefully we treat content for external agents.
+      </p>
+
+      <label className="ec-input-wrap">
+        <span className="ec-label">Room behavior</span>
+        <select
+          className="ec-select"
+          value={chatMode}
+          onChange={(e) => setChatMode(e.target.value as ChatMode)}
+          disabled={loading}
+        >
+          {ROOM_BEHAVIORS.map((m) => (
+            <option key={m.value} value={m.value}>
+              {m.roomLabel}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="ec-help">{ROOM_BEHAVIORS.find((m) => m.value === chatMode)?.hint}</p>
+
+      <label className="ec-input-wrap">
+        <span className="ec-label">Agent preset</span>
+        <select
+          className="ec-select"
+          value={agentPresetKey}
+          onChange={(e) => applyAgentPreset(e.target.value)}
+          disabled={loading}
+        >
+          {AGENT_PRESETS.map((p) => (
+            <option key={p.key} value={p.key}>
+              {p.label}
+            </option>
+          ))}
+          <option value="custom">Custom ({selectedAgentCount} selected)</option>
+        </select>
+      </label>
+
+      <SensitivitySelector value={sensitivity} onChange={setSensitivity} />
+
+      {providerPolicy && providerPolicy.requires_any_confirmation ? (
+        <div className="ec-external-warn">
+          <strong>External agents need confirmation</strong>
+          <p>
+            This sensitivity (<code>{providerPolicy.sensitivity}</code>) requires your confirmation before content is
+            sent to selected external agents.
+          </p>
+          <ul>
+            {providerPolicy.decisions
+              .filter((d) => d.requires_confirmation)
+              .map((d) => (
+                <li key={d.provider_id}>
+                  <code>{d.provider_id}</code> — {d.reason}
+                </li>
+              ))}
+          </ul>
+          <label className="ec-confirm-check">
+            <input
+              type="checkbox"
+              checked={externalProviderConfirm}
+              onChange={(e) => setExternalProviderConfirm(e.target.checked)}
+              disabled={loading}
+            />
+            <span>I understand this sends this message to the selected external AI agents.</span>
+          </label>
+        </div>
+      ) : null}
+
+      <div className="ec-label" style={{ marginTop: 12 }}>
+        Agents in this room
+      </div>
+      <div className="ec-provider-list-room">
+        {providers.map((p) => {
+          const selected = selectedProviderIds.includes(p.provider_id);
+          return (
+            <div
+              key={p.provider_id}
+              className={`ec-provider-row ${p.enabled ? "" : "is-disabled"} ${selected ? "is-selected" : ""}`}
+            >
+              <label className="ec-provider-row-label">
+                <input
+                  type="checkbox"
+                  disabled={!p.enabled || loading}
+                  checked={selected}
+                  onChange={() => toggleProvider(p.provider_id)}
+                />
+                <span className="ec-provider-row-name">{p.display_name}</span>
+              </label>
+              {!p.enabled && p.disabled_reason ? (
+                <p className="ec-provider-row-note">{p.disabled_reason}</p>
+              ) : null}
+              <details className="ec-provider-row-details">
+                <summary>Customize</summary>
+                <span className="ec-provider-row-meta">
+                  <code>{p.provider_id}</code>
+                  {p.requires_external_network ? " · External" : " · Local/mock"}
+                </span>
+                <label className="ec-input-wrap" style={{ marginTop: 8 }}>
+                  <span className="ec-label">Role</span>
+                  <select
+                    className="ec-select"
+                    value={providerRoles[p.provider_id] ?? DEFAULT_FANOUT_ROLES[p.provider_id] ?? "researcher"}
+                    onChange={(e) =>
+                      setProviderRoles((prev) => ({
+                        ...prev,
+                        [p.provider_id]: e.target.value as ProviderRole,
+                      }))
+                    }
+                    disabled={loading || !p.enabled}
+                  >
+                    {PROVIDER_ROLES.map((role) => (
+                      <option key={role} value={role}>
+                        {role}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </details>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  const advancedSection = (
+    <details className="ec-sidebar-advanced">
+      <summary className="ec-sidebar-advanced-summary">Advanced tools</summary>
+      <div className="ec-sidebar-advanced-body">
+        <p className="ec-help">
+          Structured prompt, compression, handoff, formal completion, exports. Technical ids may appear below.
+        </p>
+        <h3 className="ec-advanced-h">Prompt (reframed)</h3>
+        <ReframedPromptPanel reframe={reframe} editablePrompt={editablePrompt} onPromptChange={setEditablePrompt} />
+        <div className="ec-actions">
+          <button type="button" className="ec-btn ec-btn-secondary" onClick={onReframe} disabled={loading}>
+            Regenerate structured prompt
+          </button>
+        </div>
+        <h3 className="ec-advanced-h">Implementation handoff</h3>
+        <ImplementationHandoffPanel target={target} onTargetChange={setTarget} task={implementationTask} />
+        <div className="ec-actions">
+          <button
+            type="button"
+            className="ec-btn ec-btn-secondary"
+            onClick={onGenerateImplementation}
+            disabled={loading}
+          >
+            Generate handoff prompt
+          </button>
+          <button type="button" className="ec-btn ec-btn-secondary" onClick={onCompress} disabled={loading}>
+            Compress to action summary
+          </button>
+        </div>
+        <CompressionPanel result={compression} />
+        <h3 className="ec-advanced-h">Saved outputs</h3>
+        {artifacts.length === 0 ? (
+          <p className="ec-muted">None yet.</p>
+        ) : (
+          <ul className="ec-artifact-list">
+            {artifacts.map((artifact) => (
+              <li key={artifact.id}>
+                <strong>{artifact.artifact_type}</strong>: {artifact.title}
+              </li>
+            ))}
+          </ul>
+        )}
+        <RunReviewPanel
+          runId={currentRunId}
+          onError={setError}
+          onAfterComplete={async () => {
+            await refreshRuns();
+            if (currentRunId) {
+              const artifactList = await listArtifacts(currentRunId);
+              setArtifacts(artifactList);
+            }
+          }}
+        />
+        <h3 className="ec-advanced-h">Export</h3>
+        <div className="ec-export-actions">
+          <button type="button" className="ec-btn ec-btn-secondary" onClick={onExportMarkdown} disabled={loading}>
+            Export Markdown
+          </button>
+          <button type="button" className="ec-btn ec-btn-secondary" onClick={onExportJson} disabled={loading}>
+            Export JSON
+          </button>
+        </div>
+        {exportMarkdownText ? <pre className="ec-msg-pre">{exportMarkdownText}</pre> : null}
+        {exportJsonText ? <pre className="ec-msg-pre">{exportJsonText}</pre> : null}
+        {currentRunId ? (
+          <p className="ec-help ec-internal-id" title={currentRunId}>
+            Internal id: <code>{currentRunId}</code>
+          </p>
+        ) : null}
+      </div>
+    </details>
+  );
 
   if (authLoading) {
     return (
@@ -706,7 +934,7 @@ export default function App() {
           onClick={() => void refreshRuns()}
           disabled={loading}
         >
-          Refresh list
+          Refresh
         </button>
 
         <nav className="ec-sidebar-chats" aria-label="Recent chats">
@@ -721,10 +949,6 @@ export default function App() {
                 onClick={() => void selectRun(run)}
               >
                 <span className="ec-sidebar-chat-preview">{runPreview(run)}</span>
-                <span className="ec-sidebar-chat-meta">
-                  <span className="ec-pill ec-pill-muted">{runTypeLabel(run.run_type)}</span>
-                  <span className="ec-pill ec-pill-soft">{completionLabel(run.completion_status)}</span>
-                </span>
                 {fmtDate(run.created_at) ? (
                   <span className="ec-sidebar-chat-time">{fmtDate(run.created_at)}</span>
                 ) : null}
@@ -732,6 +956,8 @@ export default function App() {
             ))
           )}
         </nav>
+
+        {advancedSection}
 
         <div className="ec-sidebar-footer">
           <div className="ec-sidebar-account">
@@ -745,13 +971,12 @@ export default function App() {
                 </button>
               </>
             ) : (
-              <span className="ec-muted ec-sidebar-account-local">Local session</span>
+              <span className="ec-muted ec-sidebar-account-local">Local</span>
             )}
           </div>
-          <div className="ec-sidebar-api" title={getApiBaseUrl()}>
-            API · {apiBaseShort()}
-          </div>
-          <p className="ec-sidebar-warn">Private / LAN only — do not expose publicly.</p>
+          <p className="ec-sidebar-status-line" title={`${getApiBaseUrl()} — private/LAN only`}>
+            {apiBaseShort()} · private use
+          </p>
         </div>
       </aside>
 
@@ -762,14 +987,20 @@ export default function App() {
               <div className="ec-empty-state">
                 <h2 className="ec-empty-title">What should the agents help with?</h2>
                 <p className="ec-empty-sub">
-                  Ask once, compare multiple perspectives, and let the agents confer on a recommendation.
+                  Ask a question and get multiple perspectives in one conversation.
                 </p>
-                <ul className="ec-empty-examples">
-                  <li>Compare two implementation approaches</li>
-                  <li>Debate the risks in this plan</li>
-                  <li>Help me solve a design problem</li>
-                  <li>What am I missing?</li>
-                </ul>
+                <div className="ec-empty-chips">
+                  {EXAMPLE_CHIPS.map((ex) => (
+                    <button
+                      key={ex.label}
+                      type="button"
+                      className="ec-chip"
+                      onClick={() => setRawAsk(ex.text)}
+                    >
+                      {ex.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             ) : (
               <div className="ec-conversation-col">
@@ -779,92 +1010,76 @@ export default function App() {
                 </article>
 
                 {providerRuns.length === 0 ? (
-                  <p className="ec-muted ec-conversation-wait">Waiting for agent replies…</p>
+                  <p className="ec-muted ec-conversation-wait">Waiting for replies…</p>
                 ) : (
-                  <div className="ec-agent-group">
-                    <div className="ec-msg-label ec-msg-label-agents">Agents</div>
-                    {providerRuns.map((pr) => {
-                      const cap = providers.find((x) => x.provider_id === pr.provider_id);
-                      const isErr = pr.status === "error";
-                      return (
-                        <article
-                          key={pr.id}
-                          className={`ec-msg ec-msg-agent ${isErr ? "is-error" : ""}`}
-                        >
-                          <div className="ec-msg-agent-head">
-                            <strong className="ec-msg-agent-name">{providerDisplayName(pr.provider_id)}</strong>
-                            <span className="ec-pill ec-pill-muted">{pr.provider_role}</span>
-                            <span className={`ec-pill ${isErr ? "ec-pill-danger" : "ec-pill-success"}`}>
-                              {isErr ? "Issue" : "OK"}
-                            </span>
-                            {cap ? (
-                              <span className={`ec-pill ${cap.requires_external_network ? "ec-pill-warn" : "ec-pill-info"}`}>
-                                {cap.requires_external_network ? "External" : "Local"}
-                              </span>
-                            ) : null}
-                            <div className="ec-msg-agent-actions">
-                              {pr.output ? <CopyButton label="reply" text={pr.output} onError={setError} /> : null}
-                              {pr.error ? <CopyButton label="error" text={pr.error} onError={setError} /> : null}
-                            </div>
-                          </div>
-                          <details className="ec-msg-details">
-                            <summary>Technical details</summary>
-                            <span className="ec-msg-details-inner">
-                              Status: {pr.status}
-                              {pr.model ? ` · Model: ${pr.model}` : ""}
-                              {pr.latency_ms != null ? ` · ${pr.latency_ms} ms` : ""}
-                            </span>
-                          </details>
-                          {pr.output ? <pre className="ec-msg-pre">{pr.output}</pre> : null}
-                          {pr.error ? (
-                            <pre className="ec-msg-pre ec-msg-pre-error">{pr.error}</pre>
+                  providerRuns.map((pr) => {
+                    const name = providerDisplayName(pr.provider_id);
+                    const isErr = pr.status === "error" || (pr.error && !pr.output);
+                    return (
+                      <article key={pr.id} className={`ec-participant ${isErr ? "is-error" : ""}`}>
+                        <div className="ec-participant-head">
+                          <span className="ec-participant-name">{name}</span>
+                          {!isErr && pr.output ? (
+                            <CopyButton label="text" text={pr.output} onError={setError} className="ec-btn ec-btn-ghost ec-btn-tiny" />
                           ) : null}
-                        </article>
-                      );
-                    })}
-                  </div>
+                        </div>
+                        {isErr ? (
+                          <p className="ec-participant-error">
+                            {pr.error ? agentFriendlyError(name, pr.error) : `${name} had an issue.`}
+                          </p>
+                        ) : (
+                          <div className="ec-participant-body">{pr.output}</div>
+                        )}
+                        {isErr && pr.error ? (
+                          <details className="ec-participant-details">
+                            <summary>Details</summary>
+                            <pre className="ec-msg-pre ec-msg-pre-tight">{pr.error}</pre>
+                          </details>
+                        ) : null}
+                        {!isErr && pr.output ? (
+                          <details className="ec-participant-details">
+                            <summary>Details</summary>
+                            <p className="ec-participant-meta">
+                              {[pr.provider_role ? `Role: ${pr.provider_role}` : "", pr.model ? `Model: ${pr.model}` : "", pr.latency_ms != null ? `${pr.latency_ms} ms` : "", pr.status ? `Status: ${pr.status}` : ""]
+                                .filter(Boolean)
+                                .join(" · ") || "No extra metadata."}
+                            </p>
+                          </details>
+                        ) : null}
+                      </article>
+                    );
+                  })
                 )}
 
-                <section className="ec-joint-card">
-                  <div className="ec-msg-label ec-msg-label-joint">Joint recommendation</div>
-                  <p className="ec-help ec-joint-help">
-                    Agents confer by merging successful replies. Shown automatically for Confer and recommend and
-                    Solve together; otherwise use Ask agents to confer.
-                  </p>
+                <section className="ec-joint-simple">
+                  <div className="ec-joint-role">Joint recommendation</div>
                   {synthesis ? (
-                    <div className="ec-joint-body">
-                      <section className="ec-joint-block">
-                        <h4 className="ec-joint-h">Recommendation</h4>
-                        <pre className="ec-msg-pre">{synthesis.best_answer}</pre>
-                      </section>
-                      <section className="ec-joint-block">
-                        <h4 className="ec-joint-h">Why</h4>
-                        <pre className="ec-msg-pre">{synthesis.why}</pre>
-                      </section>
-                      <section className="ec-joint-block">
-                        <h4 className="ec-joint-h">Disagreements</h4>
-                        <pre className="ec-msg-pre">{synthesis.important_disagreements}</pre>
-                      </section>
-                      <section className="ec-joint-block">
-                        <h4 className="ec-joint-h">Missing assumptions</h4>
-                        <pre className="ec-msg-pre">{synthesis.missing_assumptions}</pre>
-                      </section>
-                      <section className="ec-joint-block">
-                        <h4 className="ec-joint-h">Risk</h4>
-                        <pre className="ec-msg-pre">{synthesis.risk}</pre>
-                      </section>
-                      <section className="ec-joint-block">
-                        <h4 className="ec-joint-h">Next step</h4>
-                        <pre className="ec-msg-pre">{synthesis.best_next_action}</pre>
-                      </section>
-                      <details className="ec-msg-details">
-                        <summary>Confidence &amp; evidence</summary>
+                    <>
+                      <div className="ec-joint-main">{synthesis.best_answer}</div>
+                      <details className="ec-joint-fold">
+                        <summary>Key reasons</summary>
+                        <div className="ec-joint-text">{synthesis.why}</div>
+                        {synthesis.missing_assumptions ? (
+                          <div className="ec-joint-text">{synthesis.missing_assumptions}</div>
+                        ) : null}
+                      </details>
+                      <details className="ec-joint-fold">
+                        <summary>Disagreements &amp; caveats</summary>
+                        <div className="ec-joint-text">{synthesis.important_disagreements}</div>
+                        <div className="ec-joint-text">{synthesis.risk}</div>
+                      </details>
+                      <div className="ec-joint-next">
+                        <span className="ec-joint-next-label">Next step</span>
+                        <div className="ec-joint-text">{synthesis.best_next_action}</div>
+                      </div>
+                      <details className="ec-joint-fold">
+                        <summary>Technical</summary>
                         <p className="ec-muted">
                           {synthesis.confidence} · {synthesis.evidence_quality}
                         </p>
                       </details>
                       <CopyButton
-                        label="joint recommendation"
+                        label="recommendation"
                         text={[
                           synthesis.best_answer,
                           synthesis.why,
@@ -874,12 +1089,13 @@ export default function App() {
                           synthesis.best_next_action,
                         ].join("\n\n")}
                         onError={setError}
+                        className="ec-btn ec-btn-ghost ec-btn-tiny"
                       />
-                    </div>
+                    </>
                   ) : savedJointMarkdown ? (
-                    <pre className="ec-msg-pre">{savedJointMarkdown}</pre>
+                    <pre className="ec-msg-pre ec-msg-pre-plain">{savedJointMarkdown}</pre>
                   ) : (
-                    <p className="ec-muted">No joint recommendation yet.</p>
+                    <p className="ec-muted ec-joint-empty">No joint recommendation yet.</p>
                   )}
                   <button
                     type="button"
@@ -902,84 +1118,10 @@ export default function App() {
 
           <div className="ec-footer-stack">
             {error ? <div className="ec-error-banner ec-error-sticky">{error}</div> : null}
-
-            <details className="ec-advanced-tools">
-              <summary className="ec-advanced-tools-summary">Advanced tools</summary>
-              <div className="ec-advanced-tools-body">
-                <p className="ec-help">
-                  Structured prompt, compression, handoff prompts, formal completion, and exports. Internal identifiers
-                  may appear in exports.
-                </p>
-                <h3 className="ec-advanced-h">Prompt (reframed)</h3>
-                <ReframedPromptPanel
-                  reframe={reframe}
-                  editablePrompt={editablePrompt}
-                  onPromptChange={setEditablePrompt}
-                />
-                <div className="ec-actions">
-                  <button type="button" className="ec-btn ec-btn-secondary" onClick={onReframe} disabled={loading}>
-                    Regenerate structured prompt
-                  </button>
-                </div>
-                <h3 className="ec-advanced-h">Implementation handoff</h3>
-                <ImplementationHandoffPanel target={target} onTargetChange={setTarget} task={implementationTask} />
-                <div className="ec-actions">
-                  <button
-                    type="button"
-                    className="ec-btn ec-btn-secondary"
-                    onClick={onGenerateImplementation}
-                    disabled={loading}
-                  >
-                    Generate handoff prompt
-                  </button>
-                  <button type="button" className="ec-btn ec-btn-secondary" onClick={onCompress} disabled={loading}>
-                    Compress to action summary
-                  </button>
-                </div>
-                <CompressionPanel result={compression} />
-                <h3 className="ec-advanced-h">Saved outputs list</h3>
-                {artifacts.length === 0 ? (
-                  <p className="ec-muted">None yet.</p>
-                ) : (
-                  <ul className="ec-artifact-list">
-                    {artifacts.map((artifact) => (
-                      <li key={artifact.id}>
-                        <strong>{artifact.artifact_type}</strong>: {artifact.title}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                <RunReviewPanel
-                  runId={currentRunId}
-                  onError={setError}
-                  onAfterComplete={async () => {
-                    await refreshRuns();
-                    if (currentRunId) {
-                      const artifactList = await listArtifacts(currentRunId);
-                      setArtifacts(artifactList);
-                    }
-                  }}
-                />
-                <h3 className="ec-advanced-h">Export</h3>
-                <div className="ec-export-actions">
-                  <button type="button" className="ec-btn ec-btn-secondary" onClick={onExportMarkdown} disabled={loading}>
-                    Export Markdown
-                  </button>
-                  <button type="button" className="ec-btn ec-btn-secondary" onClick={onExportJson} disabled={loading}>
-                    Export JSON
-                  </button>
-                </div>
-                {exportMarkdownText ? <pre className="ec-msg-pre">{exportMarkdownText}</pre> : null}
-                {exportJsonText ? <pre className="ec-msg-pre">{exportJsonText}</pre> : null}
-                {currentRunId ? (
-                  <p className="ec-help ec-internal-id" title={currentRunId}>
-                    Internal id: <code>{currentRunId}</code>
-                  </p>
-                ) : null}
-              </div>
-            </details>
-
-            <div className="ec-composer">
+            <div className="ec-composer ec-composer-minimal">
+              <p className="ec-room-summary" title={roomSummary}>
+                {roomSummary}
+              </p>
               <RawAskInput
                 value={rawAsk}
                 onChange={setRawAsk}
@@ -989,147 +1131,14 @@ export default function App() {
                 placeholder="Message the agents…"
                 className="ec-composer-textarea"
               />
-              <p className="ec-composer-hint">{modeHint}</p>
-              <div className="ec-composer-controls">
-                <label className="ec-input-wrap ec-composer-field">
-                  <span className="ec-label ec-label-compact">Mode</span>
-                  <select
-                    className="ec-select"
-                    value={chatMode}
-                    onChange={(e) => setChatMode(e.target.value as ChatMode)}
-                    disabled={loading}
-                    aria-label="Chat mode"
-                  >
-                    {CHAT_MODES.map((m) => (
-                      <option key={m.value} value={m.value}>
-                        {m.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="ec-input-wrap ec-composer-field">
-                  <span className="ec-label ec-label-compact">Agent preset</span>
-                  <select
-                    className="ec-select"
-                    value={agentPresetKey}
-                    onChange={(e) => applyAgentPreset(e.target.value)}
-                    disabled={loading}
-                    aria-label="Agent preset"
-                  >
-                    {AGENT_PRESETS.map((p) => (
-                      <option key={p.key} value={p.key}>
-                        {p.label}
-                      </option>
-                    ))}
-                    <option value="custom">Custom ({selectedAgentCount} selected)</option>
-                  </select>
-                </label>
-                <div className="ec-composer-field ec-composer-sensitivity">
-                  <SensitivitySelector value={sensitivity} onChange={setSensitivity} compact />
-                </div>
-              </div>
-
-              <details className="ec-agent-settings">
-                <summary className="ec-agent-settings-summary">
-                  Agent settings
-                  <span className="ec-agent-settings-count">{selectedAgentCount} selected</span>
-                </summary>
-                <div className="ec-agent-settings-body">
-                  {providerPolicy && providerPolicy.requires_any_confirmation ? (
-                    <div className="ec-external-warn">
-                      <strong>External agents need confirmation</strong>
-                      <p>
-                        This sensitivity (<code>{providerPolicy.sensitivity}</code>) requires your confirmation before
-                        content is sent to selected external agents.
-                      </p>
-                      <ul>
-                        {providerPolicy.decisions
-                          .filter((d) => d.requires_confirmation)
-                          .map((d) => (
-                            <li key={d.provider_id}>
-                              <code>{d.provider_id}</code> — {d.reason} ({d.warning_level})
-                            </li>
-                          ))}
-                      </ul>
-                      <label className="ec-confirm-check">
-                        <input
-                          type="checkbox"
-                          checked={externalProviderConfirm}
-                          onChange={(e) => setExternalProviderConfirm(e.target.checked)}
-                          disabled={loading}
-                        />
-                        <span>I understand this sends this message to the selected external AI agents.</span>
-                      </label>
-                    </div>
-                  ) : null}
-                  <div className="ec-provider-list ec-provider-list-compact">
-                    {providers.map((p) => {
-                      const selected = selectedProviderIds.includes(p.provider_id);
-                      return (
-                        <div
-                          key={p.provider_id}
-                          className={`ec-provider-card ${p.enabled ? "" : "is-disabled"} ${selected ? "is-selected" : ""}`}
-                        >
-                          <label className="ec-provider-head">
-                            <input
-                              type="checkbox"
-                              disabled={!p.enabled || loading}
-                              checked={selected}
-                              onChange={() => toggleProvider(p.provider_id)}
-                            />
-                            <div className="ec-provider-title">
-                              <strong>{p.display_name}</strong>
-                              <span className="ec-provider-meta">
-                                <code>{p.provider_id}</code>
-                              </span>
-                            </div>
-                          </label>
-                          <div className="ec-provider-badges">
-                            <span className={`ec-pill ${p.enabled ? "ec-pill-success" : "ec-pill-muted"}`}>
-                              {p.enabled ? "Ready" : "Off"}
-                            </span>
-                            <span className={`ec-pill ${p.requires_external_network ? "ec-pill-warn" : "ec-pill-info"}`}>
-                              {p.requires_external_network ? "External" : "Local"}
-                            </span>
-                          </div>
-                          {!p.enabled && p.disabled_reason ? (
-                            <p className="ec-provider-note">{p.disabled_reason}</p>
-                          ) : null}
-                          <details className="ec-provider-role-details">
-                            <summary>Role</summary>
-                            <select
-                              className="ec-select"
-                              value={providerRoles[p.provider_id] ?? DEFAULT_FANOUT_ROLES[p.provider_id] ?? "researcher"}
-                              onChange={(e) =>
-                                setProviderRoles((prev) => ({
-                                  ...prev,
-                                  [p.provider_id]: e.target.value as ProviderRole,
-                                }))
-                              }
-                              disabled={loading || !p.enabled}
-                            >
-                              {PROVIDER_ROLES.map((role) => (
-                                <option key={role} value={role}>
-                                  {role}
-                                </option>
-                              ))}
-                            </select>
-                          </details>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              </details>
-
-              <div className="ec-composer-actions">
+              <div className="ec-composer-actions ec-composer-actions-row">
                 <button
                   type="button"
-                  className="ec-btn ec-btn-primary ec-composer-send"
-                  onClick={onSendToAgents}
-                  disabled={loading}
+                  className="ec-btn ec-btn-ghost"
+                  onClick={() => setAgentRoomOpen(true)}
+                  aria-expanded={agentRoomOpen}
                 >
-                  Ask agents
+                  Agent room
                 </button>
                 {pendingAgentSend ? (
                   <button
@@ -1138,14 +1147,36 @@ export default function App() {
                     onClick={onContinueToAgents}
                     disabled={loading}
                   >
-                    Continue to agents
+                    Continue
                   </button>
                 ) : null}
+                <button
+                  type="button"
+                  className="ec-btn ec-btn-primary ec-composer-ask"
+                  onClick={onSendToAgents}
+                  disabled={loading}
+                >
+                  Ask
+                </button>
               </div>
             </div>
           </div>
         </div>
       </div>
+
+      {agentRoomOpen ? (
+        <>
+          <button
+            type="button"
+            className="ec-drawer-scrim"
+            aria-label="Close Agent room"
+            onClick={() => setAgentRoomOpen(false)}
+          />
+          <div className="ec-agent-room-panel" role="dialog" aria-modal="true" aria-labelledby="agent-room-title">
+            {agentRoomPanel}
+          </div>
+        </>
+      ) : null}
     </div>
   );
 }
