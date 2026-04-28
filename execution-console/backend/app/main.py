@@ -5,10 +5,14 @@ from starlette.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.models import (
+    CompleteRunRequest,
+    CompleteRunResponse,
     CompressRunRequest,
     CompressRunResponse,
     CreateArtifactRequest,
+    CreateDecisionRecordRequest,
     CreateRunRequest,
+    DecisionRecord,
     ExportJsonResponse,
     ExportMarkdownResponse,
     FanoutRequest,
@@ -21,6 +25,7 @@ from app.models import (
     ProviderPolicyRequest,
     ProviderPolicyResponse,
     ProviderRunRecord,
+    RunReviewResponse,
     SaveImplementationTaskRequest,
     RunRecord,
     ReframeRequest,
@@ -46,6 +51,12 @@ from app.services.run_store import (
     save_implementation_task,
     update_run_compression,
     update_run_reframe,
+)
+from app.services.decision_store import (
+    complete_run,
+    create_decision_record,
+    get_run_review,
+    list_decision_records,
 )
 from app.services.provider_policy import evaluate_provider_policy
 from app.services.synthesis_service import execute_synthesis
@@ -202,3 +213,25 @@ def runs_export_markdown(run_id: str) -> ExportMarkdownResponse:
 @app.get("/runs/{run_id}/export/json", response_model=ExportJsonResponse)
 def runs_export_json(run_id: str) -> ExportJsonResponse:
     return export_run_json(run_id)
+
+
+@app.get("/runs/{run_id}/review", response_model=RunReviewResponse)
+def runs_review(run_id: str) -> RunReviewResponse:
+    return get_run_review(run_id)
+
+
+@app.post("/runs/{run_id}/decision-records", response_model=DecisionRecord)
+def runs_create_decision_record(
+    run_id: str, payload: CreateDecisionRecordRequest
+) -> DecisionRecord:
+    return create_decision_record(run_id, payload)
+
+
+@app.get("/runs/{run_id}/decision-records", response_model=list[DecisionRecord])
+def runs_list_decision_records(run_id: str) -> list[DecisionRecord]:
+    return list_decision_records(run_id)
+
+
+@app.post("/runs/{run_id}/complete", response_model=CompleteRunResponse)
+def runs_complete(run_id: str, payload: CompleteRunRequest) -> CompleteRunResponse:
+    return complete_run(run_id, payload)

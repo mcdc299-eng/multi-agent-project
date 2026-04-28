@@ -1,6 +1,6 @@
 # Execution Console
 
-## Slice 7
+## Slice 8
 
 - **Mocks:** always available (`mock_architect`, `mock_critic`, `mock_implementer`, `mock_faulty`); deterministic, no network. They **never** require external-provider confirmation.
 - **Real providers (opt-in):** `openai_responses` (OpenAI Responses API), `anthropic_messages` (Anthropic Messages API), official Python SDKs only.
@@ -9,6 +9,7 @@
 - **Policy preview:** `POST /runs/{run_id}/provider-policy` with `{ "selected_providers": [...] }` returns per-provider decisions and warning levels (no outbound calls).
 - **Secrets:** use `backend/.env` from `.env.example`; never commit `.env`. The frontend never receives API keys.
 - **Private network access (not public):** backend **CORS** defaults to `http://127.0.0.1:5173` and `http://localhost:5173`. Set **`EXECUTION_CONSOLE_CORS_ORIGINS`** (comma-separated) for Tailscale/LAN phone dev URLs. Frontend API URL: **`VITE_EXECUTION_CONSOLE_API_BASE_URL`** in `frontend/.env` (see `frontend/.env.example`). There is **no production auth** yet—use only on a **trusted** Tailscale or LAN; **do not** port-forward or expose URLs on the public internet.
+- **Run completion (Slice 8):** `GET /runs/{id}/review` returns `recommended_completion_type`, `missing_items`, and `completion_status`. `POST /runs/{id}/complete` with a **decision record** sets `completion_status` to **`completed`**, or **`deferred`** when `compressed_output_type` is **`defer_with_reason`**, writes a row to **`decision_records`**, and creates a **`decision_record`** artifact. Markdown/JSON exports include **Decision Records** and **Completion**.
 
 ## Database
 

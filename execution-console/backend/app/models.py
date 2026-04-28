@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from datetime import datetime
 from typing import Any, Literal
 
@@ -98,14 +100,40 @@ class Artifact(BaseModel):
     content_markdown: str = Field(min_length=1, max_length=50000)
 
 
+CompletionStatus = Literal["open", "completed", "deferred"]
+
+
+class CreateDecisionRecordRequest(BaseModel):
+    compressed_output_type: CompressedOutputType
+    decision: str | None = Field(default=None, max_length=10000)
+    chosen_option: str | None = Field(default=None, max_length=5000)
+    reason: str = Field(min_length=1, max_length=20000)
+    alternatives_rejected: str | None = Field(default=None, max_length=20000)
+    risks: str | None = Field(default=None, max_length=20000)
+    confidence: str = Field(min_length=1, max_length=2000)
+    next_action: str = Field(min_length=1, max_length=10000)
+    success_signal: str | None = Field(default=None, max_length=5000)
+    stop_condition: str | None = Field(default=None, max_length=5000)
+
+
 class DecisionRecord(BaseModel):
-    decision: str
-    chosen_option: str
+    id: str
+    run_id: str
+    compressed_output_type: CompressedOutputType
+    decision: str | None = None
+    chosen_option: str | None = None
     reason: str
-    alternatives_rejected: list[str]
-    risks: list[str]
-    confidence: float = Field(ge=0.0, le=1.0)
+    alternatives_rejected: str | None = None
+    risks: str | None = None
+    confidence: str
     next_action: str
+    success_signal: str | None = None
+    stop_condition: str | None = None
+    created_at: datetime
+
+
+class CompleteRunRequest(BaseModel):
+    decision_record: CreateDecisionRecordRequest
 
 
 class CreateRunRequest(BaseModel):
@@ -125,6 +153,8 @@ class RunRecord(BaseModel):
     best_next_action: str | None = None
     success_signal: str | None = None
     stop_condition: str | None = None
+    completion_status: CompletionStatus = "open"
+    completed_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -193,6 +223,22 @@ class ProviderRunRecord(BaseModel):
     latency_ms: int | None = None
     estimated_cost_usd: float | None = None
     created_at: datetime
+
+
+class CompleteRunResponse(BaseModel):
+    run: RunRecord
+    decision_record: DecisionRecord
+    created_artifact_id: str
+
+
+class RunReviewResponse(BaseModel):
+    run: RunRecord
+    provider_runs: list[ProviderRunRecord]
+    artifacts: list[ArtifactRecord]
+    decision_records: list[DecisionRecord]
+    recommended_completion_type: CompressedOutputType
+    missing_items: list[str]
+    can_complete: bool
 
 
 class ProviderPolicyDecision(BaseModel):

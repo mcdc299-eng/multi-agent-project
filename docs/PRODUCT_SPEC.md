@@ -17,6 +17,13 @@ Build an execution-oriented AI console that turns rough asks into high-quality p
 9. Sensitive content must be classified before being sent to external providers.
 10. The MVP succeeds only if it helps complete a real implementation task faster than the current workflow.
 
+## Run completion (Slice 8)
+
+- Each run has **`completion_status`**: `open`, `completed`, or `deferred`.
+- Operators close the loop with **`POST /runs/{id}/complete`**, choosing one **`compressed_output_type`**: `decision`, `implementation_task`, `experiment`, `artifact`, `behavior_change`, or `defer_with_reason`.
+- **`defer_with_reason`** sets **`deferred`** explicitly; other types set **`completed`**.
+- **`GET /runs/{id}/review`** summarizes what is missing and recommends a completion type without calling providers.
+
 ## Initial Product Outcome
 
 This first slice establishes documentation and a minimal backend that can:

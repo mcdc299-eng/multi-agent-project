@@ -24,6 +24,19 @@ def get_connection():
         conn.close()
 
 
+def _table_columns(conn: sqlite3.Connection, table: str) -> set[str]:
+    rows = conn.execute(f"PRAGMA table_info({table})").fetchall()
+    return {r[1] for r in rows}
+
+
+def _migrate_runs_table(conn: sqlite3.Connection) -> None:
+    cols = _table_columns(conn, "runs")
+    if "completion_status" not in cols:
+        conn.execute("ALTER TABLE runs ADD COLUMN completion_status TEXT DEFAULT 'open'")
+    if "completed_at" not in cols:
+        conn.execute("ALTER TABLE runs ADD COLUMN completed_at TEXT")
+
+
 def initialize_database() -> None:
     with get_connection() as conn:
         conn.execute(
@@ -40,10 +53,13 @@ def initialize_database() -> None:
                 success_signal TEXT,
                 stop_condition TEXT,
                 created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
+                updated_at TEXT NOT NULL,
+                completion_status TEXT NOT NULL DEFAULT 'open',
+                completed_at TEXT
             )
             """
         )
+        _migrate_runs_table(conn)
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS implementation_tasks (
@@ -88,6 +104,31 @@ def initialize_database() -> None:
             """
             CREATE INDEX IF NOT EXISTS idx_provider_runs_run_id
             ON provider_runs (run_id, created_at ASC)
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS decision_records (
+                id TEXT PRIMARY KEY,
+                run_id TEXT NOT NULL,
+                compressed_output_type TEXT NOT NULL,
+                decision TEXT,
+                chosen_option TEXT,
+                reason TEXT NOT NULL,
+                alternatives_rejected TEXT,
+                risks TEXT,
+                confidence TEXT NOT NULL,
+                next_action TEXT NOT NULL,
+                success_signal TEXT,
+                stop_condition TEXT,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_decision_records_run_id
+            ON decision_records (run_id, created_at ASC)
             """
         )
         conn.commit()

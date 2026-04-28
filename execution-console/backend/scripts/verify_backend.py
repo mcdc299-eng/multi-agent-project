@@ -346,6 +346,69 @@ def main() -> int:
                     detail=f"status={artifacts.status_code}, body={artifacts.text}",
                 )
 
+                review = client.get(f"/runs/{run_id}/review")
+                rev_body = review.json() if review.status_code == 200 else {}
+                ok &= _check(
+                    "GET /runs/{run_id}/review",
+                    review.status_code == 200
+                    and rev_body.get("run", {}).get("id") == run_id
+                    and rev_body.get("recommended_completion_type")
+                    and isinstance(rev_body.get("missing_items"), list),
+                    detail=f"status={review.status_code}, body={review.text}",
+                )
+
+                complete_run = client.post(
+                    f"/runs/{run_id}/complete",
+                    json={
+                        "decision_record": {
+                            "compressed_output_type": "implementation_task",
+                            "reason": "Verifier: close run with explicit decision record.",
+                            "confidence": "high",
+                            "next_action": "Continue local iteration",
+                        }
+                    },
+                )
+                comp_body = complete_run.json() if complete_run.status_code == 200 else {}
+                ok &= _check(
+                    "POST /runs/{run_id}/complete",
+                    complete_run.status_code == 200
+                    and comp_body.get("run", {}).get("completion_status") == "completed"
+                    and comp_body.get("created_artifact_id"),
+                    detail=f"status={complete_run.status_code}, body={complete_run.text}",
+                )
+
+                arts_after = client.get(f"/runs/{run_id}/artifacts")
+                arts_list = arts_after.json() if arts_after.status_code == 200 else []
+                ok &= _check(
+                    "decision_record artifact exists after complete",
+                    arts_after.status_code == 200
+                    and any(a.get("artifact_type") == "decision_record" for a in arts_list),
+                    detail=f"status={arts_after.status_code}, body={arts_after.text}",
+                )
+
+                md_final = client.get(f"/runs/{run_id}/export/markdown")
+                md_final_text = md_final.json().get("content_markdown", "") if md_final.status_code == 200 else ""
+                ok &= _check(
+                    "GET /runs/{run_id}/export/markdown includes Decision Records and Completion",
+                    md_final.status_code == 200
+                    and "## Decision Records" in md_final_text
+                    and "## Completion" in md_final_text
+                    and "completed" in md_final_text.lower(),
+                    detail=f"status={md_final.status_code}, body={md_final.text}",
+                )
+
+                json_final = client.get(f"/runs/{run_id}/export/json")
+                jf = json_final.json() if json_final.status_code == 200 else {}
+                jf_content = jf.get("content") or {}
+                ok &= _check(
+                    "GET /runs/{run_id}/export/json includes decision_records",
+                    json_final.status_code == 200
+                    and "decision_records" in jf_content
+                    and len(jf_content.get("decision_records", [])) >= 1
+                    and jf_content.get("run", {}).get("completion_status") == "completed",
+                    detail=f"status={json_final.status_code}, body={json_final.text}",
+                )
+
             os.environ.pop("EXECUTION_CONSOLE_DB_PATH", None)
 
             if not ok:

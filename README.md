@@ -2,7 +2,7 @@
 
 This repository contains early slices of a **Multi-Agent Execution Console**.
 
-Implemented through **Slice 7**:
+Implemented through **Slice 8**:
 
 - Slices 1–4: prompt reframing, compression, SQLite persistence, artifacts, mock provider fanout, local synthesis, exports.
 - **Slice 5:** **opt-in** real providers using official SDKs only:
@@ -11,6 +11,7 @@ Implemented through **Slice 7**:
 - Real calls require `ENABLE_REAL_PROVIDERS=true` **and** API keys in server environment (see `execution-console/backend/.env.example`). **No keys are committed.** Keys are never sent to the frontend.
 - **Slice 6:** **Per-run sensitivity policy** and **explicit confirmation** (`external_provider_confirmation` on fanout, plus `POST /runs/{run_id}/provider-policy`) so work-related, private, and sensitive runs do not fan out to external-network providers unless the client confirms. Mock/local providers never require this confirmation. See `docs/SECURITY_NOTES.md` and `docs/PROVIDER_STRATEGY.md`.
 - **Slice 7:** **Private / LAN / Tailscale-friendly access** (not public): backend **CORS** defaults to local Vite origins only (`EXECUTION_CONSOLE_CORS_ORIGINS` for extra origins), configurable **API base URL** in the frontend (`VITE_EXECUTION_CONSOLE_API_BASE_URL`), helper scripts under `execution-console/scripts/`, and mobile-friendly UI. **No auth** and **no public hosting**—use only on a trusted private network; do not port-forward. See `docs/PHONE_ACCESS_PLAN.md`.
+- **Slice 8:** **Run review and decision records**—every run can be **completed** (or **deferred**) with an explicit `compressed_output_type` in `{ decision, implementation_task, experiment, artifact, behavior_change, defer_with_reason }`. `GET /runs/{id}/review` surfaces a deterministic checklist; `POST /runs/{id}/complete` persists a **decision record**, updates **completion_status** (`completed` or `deferred` for `defer_with_reason`), and creates a **`decision_record` artifact**. Exports include decision records and completion fields.
 - **Mock providers** remain the default for tests and for `ENABLE_REAL_PROVIDERS=false`.
 
 Still excluded: Gemini, Perplexity, Grok, Copilot APIs, LibreChat/Open WebUI, browser automation, production auth, and public exposure.
@@ -73,6 +74,9 @@ Optional helpers: `execution-console\scripts\run_backend_lan.ps1` and `run_front
 - `GET /health`
 - `GET /providers` — mocks + real provider metadata (`configured`, `enabled`, `disabled_reason`; **no secrets**)
 - `POST /runs/{run_id}/provider-policy` — policy preview for selected providers (no outbound calls; **no secrets**)
+- `GET /runs/{run_id}/review` — run review (recommended completion type, missing items)
+- `POST /runs/{run_id}/decision-records` / `GET .../decision-records` — decision record CRUD (persisted)
+- `POST /runs/{run_id}/complete` — complete or defer run + decision artifact
 - `POST /runs/{run_id}/fanout` — persists `provider_runs` (`status`: `success` or `error`; policy-blocked externals use `external_provider_blocked:` errors)
 - `POST /runs/{run_id}/synthesize`
 - Plus reframe, compress, implementation-task, artifacts, exports (see `execution-console/README.md`)

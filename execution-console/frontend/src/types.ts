@@ -60,6 +60,8 @@ export interface CompressionResponse {
   stop_condition: string;
 }
 
+export type CompletionStatus = "open" | "completed" | "deferred";
+
 export interface RunRecord {
   id: string;
   raw_ask: string;
@@ -71,8 +73,26 @@ export interface RunRecord {
   best_next_action: string | null;
   success_signal: string | null;
   stop_condition: string | null;
+  completion_status: CompletionStatus;
+  completed_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface DecisionRecord {
+  id: string;
+  run_id: string;
+  compressed_output_type: CompressedOutputType;
+  decision: string | null;
+  chosen_option: string | null;
+  reason: string;
+  alternatives_rejected: string | null;
+  risks: string | null;
+  confidence: string;
+  next_action: string;
+  success_signal: string | null;
+  stop_condition: string | null;
+  created_at: string;
 }
 
 export interface ArtifactRecord {
@@ -155,6 +175,22 @@ export interface ProviderRunRecord {
   latency_ms: number | null;
   estimated_cost_usd: number | null;
   created_at: string;
+}
+
+export interface RunReviewResponse {
+  run: RunRecord;
+  provider_runs: ProviderRunRecord[];
+  artifacts: ArtifactRecord[];
+  decision_records: DecisionRecord[];
+  recommended_completion_type: CompressedOutputType;
+  missing_items: string[];
+  can_complete: boolean;
+}
+
+export interface CompleteRunResponse {
+  run: RunRecord;
+  decision_record: DecisionRecord;
+  created_artifact_id: string;
 }
 
 export interface FanoutResponse {

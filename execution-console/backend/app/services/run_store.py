@@ -9,6 +9,7 @@ from app.db import get_connection
 from app.models import (
     ArtifactRecord,
     ArtifactType,
+    CompletionStatus,
     CompressRunResponse,
     ExportJsonResponse,
     ExportMarkdownResponse,
@@ -24,7 +25,10 @@ def _now_iso() -> str:
 
 
 def _row_to_run(row) -> RunRecord:
-    return RunRecord.model_validate(dict(row))
+    data = dict(row)
+    if data.get("completion_status") is None:
+        data["completion_status"] = "open"
+    return RunRecord.model_validate(data)
 
 
 def _row_to_artifact(row) -> ArtifactRecord:
@@ -38,8 +42,8 @@ def create_run(raw_ask: str, run_type: RunType, sensitivity: Sensitivity) -> Run
         conn.execute(
             """
             INSERT INTO runs (
-                id, raw_ask, run_type, sensitivity, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?)
+                id, raw_ask, run_type, sensitivity, created_at, updated_at, completion_status
+            ) VALUES (?, ?, ?, ?, ?, ?, 'open')
             """,
             (run_id, raw_ask, run_type, sensitivity, now, now),
         )
@@ -114,6 +118,29 @@ def save_implementation_task(
         conn.commit()
 
 
+def update_run_completion(run_id: str, status: CompletionStatus, completed_at_iso: str) -> None:
+    get_run(run_id)
+    with get_connection() as conn:
+        conn.execute(
+            """
+            UPDATE runs
+            SET completion_status = ?, completed_at = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (status, completed_at_iso, _now_iso(), run_id),
+        )
+        conn.commit()
+
+
+def implementation_tasks_exist(run_id: str) -> bool:
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT 1 FROM implementation_tasks WHERE run_id = ? LIMIT 1",
+            (run_id,),
+        ).fetchone()
+    return row is not None
+
+
 def create_artifact(
     run_id: str, artifact_type: ArtifactType, title: str, content_markdown: str
 ) -> ArtifactRecord:
@@ -157,17 +184,23 @@ def _list_implementation_tasks(run_id: str) -> list[dict[str, str]]:
 
 
 def export_run_markdown(run_id: str) -> ExportMarkdownResponse:
+    from app.services.decision_store import list_decision_records
     from app.services.provider_run_store import list_provider_runs
 
     run = get_run(run_id)
     tasks = _list_implementation_tasks(run_id)
     artifacts = list_artifacts(run_id)
+    decision_records = list_decision_records(run_id)
     provider_runs = list_provider_runs(run_id)
     non_synthesis = [a for a in artifacts if a.artifact_type != "synthesis_summary"]
     synthesis_only = [a for a in artifacts if a.artifact_type == "synthesis_summary"]
 
     content = [
         f"# Run Export: {run.id}",
+        "",
+        "## Completion",
+        f"- Status: {run.completion_status}",
+        f"- Completed at: {run.completed_at.isoformat() if run.completed_at else '_Not completed_'}",
         "",
         "## Inputs",
         f"- Raw ask: {run.raw_ask}",
@@ -235,20 +268,48 @@ def export_run_markdown(run_id: str) -> ExportMarkdownResponse:
     else:
         content.append("_No synthesis artifacts saved_")
 
+    content.append("")
+    content.append("## Decision Records")
+    if decision_records:
+        for dr in decision_records:
+            content.append(f"### {dr.compressed_output_type} ({dr.id})")
+            content.append(f"- **Reason:** {dr.reason}")
+            content.append(f"- **Confidence:** {dr.confidence}")
+            content.append(f"- **Next action:** {dr.next_action}")
+            if dr.decision:
+                content.append(f"- **Decision:** {dr.decision}")
+            if dr.chosen_option:
+                content.append(f"- **Chosen option:** {dr.chosen_option}")
+            if dr.alternatives_rejected:
+                content.append(f"- **Alternatives rejected:** {dr.alternatives_rejected}")
+            if dr.risks:
+                content.append(f"- **Risks:** {dr.risks}")
+            if dr.success_signal:
+                content.append(f"- **Success signal:** {dr.success_signal}")
+            if dr.stop_condition:
+                content.append(f"- **Stop condition:** {dr.stop_condition}")
+            content.append("")
+    else:
+        content.append("_No decision records saved_")
+        content.append("")
+
     return ExportMarkdownResponse(run_id=run_id, content_markdown="\n".join(content))
 
 
 def export_run_json(run_id: str) -> ExportJsonResponse:
+    from app.services.decision_store import list_decision_records
     from app.services.provider_run_store import list_provider_runs
 
     run = get_run(run_id)
     tasks = _list_implementation_tasks(run_id)
     artifacts = [artifact.model_dump(mode="json") for artifact in list_artifacts(run_id)]
     provider_runs = [pr.model_dump(mode="json") for pr in list_provider_runs(run_id)]
+    decision_records = [dr.model_dump(mode="json") for dr in list_decision_records(run_id)]
     content = {
         "run": run.model_dump(mode="json"),
         "implementation_tasks": tasks,
         "artifacts": artifacts,
         "provider_runs": provider_runs,
+        "decision_records": decision_records,
     }
     return ExportJsonResponse(run_id=run_id, content=content)

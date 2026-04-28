@@ -20,6 +20,7 @@ import { CompressionPanel } from "./components/CompressionPanel";
 import { ImplementationHandoffPanel } from "./components/ImplementationHandoffPanel";
 import { RawAskInput } from "./components/RawAskInput";
 import { ReframedPromptPanel } from "./components/ReframedPromptPanel";
+import { RunReviewPanel } from "./components/RunReviewPanel";
 import { RunTypeSelector } from "./components/RunTypeSelector";
 import { SensitivitySelector } from "./components/SensitivitySelector";
 import type {
@@ -333,7 +334,7 @@ export default function App() {
 
   return (
     <main className="ec-app">
-      <h1>Multi-Agent Execution Console (Slice 7)</h1>
+      <h1>Multi-Agent Execution Console (Slice 8)</h1>
       <p className="ec-intro">
         Mock fanout works offline. OpenAI and Anthropic are opt-in via server <code>.env</code> only; API keys
         never leave the backend. Work-related, private, and sensitive runs require an explicit confirmation
@@ -623,6 +624,18 @@ export default function App() {
           ))}
         </ul>
       </section>
+
+      <RunReviewPanel
+        runId={currentRunId}
+        onError={setError}
+        onAfterComplete={async () => {
+          await refreshRuns();
+          if (currentRunId) {
+            const artifactList = await listArtifacts(currentRunId);
+            setArtifacts(artifactList);
+          }
+        }}
+      />
 
       <section className="ec-card">
         <h2>Export</h2>

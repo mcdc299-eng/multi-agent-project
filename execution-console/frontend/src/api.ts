@@ -1,6 +1,8 @@
 import type {
   ArtifactRecord,
+  CompleteRunResponse,
   CompressionResponse,
+  CompressedOutputType,
   ExportJsonResponse,
   ExportMarkdownResponse,
   FanoutResponse,
@@ -12,6 +14,7 @@ import type {
   ProviderRunRecord,
   ReframeResponse,
   RunRecord,
+  RunReviewResponse,
   RunType,
   Sensitivity,
   SynthesisResponse,
@@ -148,4 +151,28 @@ export function listProviderRuns(runId: string): Promise<ProviderRunRecord[]> {
 export function synthesizeRun(runId: string, providerRunIds?: string[]): Promise<SynthesisResponse> {
   const body = providerRunIds?.length ? { provider_run_ids: providerRunIds } : {};
   return postJson<SynthesisResponse>(`/runs/${runId}/synthesize`, body);
+}
+
+export function getRunReview(runId: string): Promise<RunReviewResponse> {
+  return getJson<RunReviewResponse>(`/runs/${runId}/review`);
+}
+
+export function completeRun(
+  runId: string,
+  decisionRecord: {
+    compressed_output_type: CompressedOutputType;
+    decision?: string | null;
+    chosen_option?: string | null;
+    reason: string;
+    alternatives_rejected?: string | null;
+    risks?: string | null;
+    confidence: string;
+    next_action: string;
+    success_signal?: string | null;
+    stop_condition?: string | null;
+  },
+): Promise<CompleteRunResponse> {
+  return postJson<CompleteRunResponse>(`/runs/${runId}/complete`, {
+    decision_record: decisionRecord,
+  });
 }

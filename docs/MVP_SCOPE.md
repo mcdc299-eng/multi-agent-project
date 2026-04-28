@@ -23,3 +23,9 @@
 - Generate synthesis summaries and decision records.
 - Export reusable artifacts in markdown/json.
 - Support repeatable execution workflows.
+
+## Slice 8 - Explicit run review and completion
+
+- Persist **decision records** per run and expose **run review** (`GET /runs/{id}/review`).
+- **Complete** or **defer** runs via `POST /runs/{id}/complete` with required **reason**, **confidence**, and **next_action**.
+- Exports include **decision_records** and **completion** metadata on the run.
