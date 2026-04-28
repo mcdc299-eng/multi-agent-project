@@ -71,6 +71,23 @@ const PROVIDER_ROLES: ProviderRole[] = [
   "alternative_perspective",
 ];
 
+/** Sent to API as ProviderRole; labels avoid role-style agent names in the UI. */
+const PROVIDER_ROLE_LABELS: Record<ProviderRole, string> = {
+  architect: "Architecture routing",
+  critic: "Review & pushback routing",
+  implementer: "Implementation routing",
+  researcher: "Exploration routing",
+  synthesizer: "Synthesis routing",
+  alternative_perspective: "Alternative angle routing",
+};
+
+/** Old fanout rows may still reference these ids; /providers may not list them. */
+const LEGACY_PROVIDER_DISPLAY: Record<string, string> = {
+  mock_generalist: "Mock ChatGPT",
+  mock_critic: "Mock Claude",
+  mock_recommender: "Mock Gemini",
+};
+
 /** User-facing room behavior labels; values stay ChatMode for API mapping. */
 const ROOM_BEHAVIORS: { value: ChatMode; roomLabel: string; hint: string }[] = [
   {
@@ -249,7 +266,7 @@ export default function App() {
   };
 
   const providerDisplayName = (id: string) =>
-    providers.find((p) => p.provider_id === id)?.display_name ?? id;
+    providers.find((p) => p.provider_id === id)?.display_name ?? LEGACY_PROVIDER_DISPLAY[id] ?? id;
 
   const onNewChat = () => {
     setCurrentRunId(null);
@@ -873,7 +890,7 @@ export default function App() {
                   {p.requires_external_network ? " · External" : " · Local/mock"}
                 </span>
                 <label className="ec-input-wrap" style={{ marginTop: 8 }}>
-                  <span className="ec-label">Role</span>
+                  <span className="ec-label">Internal routing role</span>
                   <select
                     className="ec-select"
                     value={providerRoles[p.provider_id] ?? DEFAULT_FANOUT_ROLES[p.provider_id] ?? "researcher"}
@@ -887,7 +904,7 @@ export default function App() {
                   >
                     {PROVIDER_ROLES.map((role) => (
                       <option key={role} value={role}>
-                        {role}
+                        {PROVIDER_ROLE_LABELS[role]}
                       </option>
                     ))}
                   </select>
@@ -1160,7 +1177,9 @@ export default function App() {
                                   <summary>Details</summary>
                                   <p className="ec-participant-meta">
                                     {[
-                                      pr.provider_role ? `Role: ${pr.provider_role}` : "",
+                                      pr.provider_role
+                                        ? `Internal routing: ${PROVIDER_ROLE_LABELS[pr.provider_role] ?? pr.provider_role}`
+                                        : "",
                                       pr.model ? `Model: ${pr.model}` : "",
                                       pr.latency_ms != null ? `${pr.latency_ms} ms` : "",
                                       pr.status ? `Status: ${pr.status}` : "",

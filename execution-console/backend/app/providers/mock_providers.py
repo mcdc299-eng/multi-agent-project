@@ -568,7 +568,7 @@ class MockArchitectProvider(MockProviderBase):
 
     @property
     def display_name(self) -> str:
-        return "Development Architect (scaffold)"
+        return "Scaffold architecture (dev)"
 
     def _format_output(self, prompt: str, role: ProviderRole, fingerprint: str) -> str:
         return "\n".join(
@@ -601,12 +601,12 @@ class MockScaffoldCriticProvider(MockProviderBase):
 
     @property
     def display_name(self) -> str:
-        return "Development Critic (scaffold)"
+        return "Scaffold code review (dev)"
 
     def _format_output(self, prompt: str, role: ProviderRole, fingerprint: str) -> str:
         return "\n".join(
             [
-                "## Critique / risk review (development scaffold)",
+                "## Risk review (development scaffold)",
                 f"- **Role**: {role}",
                 f"- **Input fingerprint**: `{fingerprint}`",
                 "",
@@ -631,7 +631,7 @@ class MockImplementerProvider(MockProviderBase):
 
     @property
     def display_name(self) -> str:
-        return "Development Implementer (scaffold)"
+        return "Scaffold implementation (dev)"
 
     def _format_output(self, prompt: str, role: ProviderRole, fingerprint: str) -> str:
         return "\n".join(

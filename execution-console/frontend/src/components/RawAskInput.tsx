@@ -15,7 +15,7 @@ export function RawAskInput({
   value,
   onChange,
   label = "Message",
-  placeholder = "Ask your agents something…",
+  placeholder = "Ask the models in this room…",
   helperText = "Be specific about goal, constraints, and what a good answer looks like.",
   hideLabel = false,
   className = "",

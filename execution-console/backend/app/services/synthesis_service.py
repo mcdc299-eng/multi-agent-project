@@ -30,9 +30,9 @@ def _agent_label(provider_id: str) -> str:
         "mock_generalist": "Mock ChatGPT",
         "mock_critic": "Mock Claude",
         "mock_recommender": "Mock Gemini",
-        "mock_architect": "Development architect",
-        "mock_dev_critic": "Development critic",
-        "mock_implementer": "Development implementer",
+        "mock_architect": "Scaffold architecture (dev)",
+        "mock_dev_critic": "Scaffold code review (dev)",
+        "mock_implementer": "Scaffold implementation (dev)",
         "openai_responses": "OpenAI (ChatGPT-class)",
         "anthropic_messages": "Anthropic Claude",
     }.get(provider_id, "Model")

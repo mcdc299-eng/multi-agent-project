@@ -1,6 +1,6 @@
 # Multi-Agent Project
 
-This repository delivers a **Multi-Agent Chat** experience: one UI to message several AI agents, read their individual replies, optionally **confer** for a **joint recommendation**, and keep **chat history** (persisted as runs). The same codebase still includes **advanced execution utilities** (compression, implementation handoff, decision records, exports)—see `docs/PRODUCT_SPEC.md`.
+This repository delivers a **Multi-Agent Chat** experience: one UI to message several AI models/providers in one room, read their individual replies, optionally **confer** for a **joint recommendation**, and keep **chat history** (persisted as runs). The same codebase still includes **advanced execution utilities** (compression, implementation handoff, decision records, exports)—see `docs/PRODUCT_SPEC.md`.
 
 Implemented through **Slice 11** (stack) plus ongoing UX direction above:
 
