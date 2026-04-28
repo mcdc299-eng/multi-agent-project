@@ -17,6 +17,7 @@
 - **Slice 11 deployment readiness (no deploy):** adds VPS/Coolify deployment checklist, production env template, reverse-proxy assumptions, Docker/compose examples, SQLite backup guidance, and deployment risk audit docs.
 - **Slice 11 UI polish:** desktop/mobile frontend layout refreshed with clearer workflow steps, improved provider/run cards, stronger status/warning visuals, and consistent controls. No backend behavior, provider policy, or security model changes.
 - **Chat-first recenter:** main UX is **Multi-Agent Chat**; execution/decision/export tools are **Advanced** only (see root `README.md` and `docs/PRODUCT_SPEC.md`).
+- **Conversational shell UI:** sidebar (new chat + history), centered conversation column, sticky bottom composer with agent presets and collapsible agent settings; **Advanced tools** collapsed separately. No backend behavior change.
 - **Ops preflight endpoint:** `GET /ops/preflight` reports quick readiness checks for VPS trial (auth/cookie/CORS posture) without making external calls.
 
 ## Database

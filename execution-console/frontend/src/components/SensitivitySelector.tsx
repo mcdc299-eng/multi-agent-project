@@ -3,6 +3,8 @@ import type { Sensitivity } from "../types";
 interface SensitivitySelectorProps {
   value: Sensitivity;
   onChange: (value: Sensitivity) => void;
+  /** Shorter label for bottom composer */
+  compact?: boolean;
 }
 
 const levels: Sensitivity[] = [
@@ -13,14 +15,17 @@ const levels: Sensitivity[] = [
   "sensitive",
 ];
 
-export function SensitivitySelector({ value, onChange }: SensitivitySelectorProps) {
+export function SensitivitySelector({ value, onChange, compact = false }: SensitivitySelectorProps) {
   return (
     <label className="ec-input-wrap">
-      <span className="ec-label">Sensitivity (external agents)</span>
+      <span className={compact ? "ec-label ec-label-compact" : "ec-label"} title="How carefully to treat content sent to external agents">
+        {compact ? "Sensitivity" : "Sensitivity (external agents)"}
+      </span>
       <select
         className="ec-select"
         value={value}
         onChange={(event) => onChange(event.target.value as Sensitivity)}
+        aria-label="Sensitivity for external agents"
       >
         {levels.map((level) => (
           <option key={level} value={level}>
