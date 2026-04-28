@@ -7,20 +7,29 @@ from app.providers.mock_providers import (
     MockArchitectProvider,
     MockCriticProvider,
     MockFaultyProvider,
+    MockGeneralistProvider,
     MockImplementerProvider,
+    MockRecommenderProvider,
+    MockScaffoldCriticProvider,
 )
 from app.providers.openai_provider import OpenAIResponsesProvider
 
 _MOCK_ORDER = (
-    "mock_architect",
+    "mock_generalist",
     "mock_critic",
+    "mock_recommender",
+    "mock_architect",
+    "mock_dev_critic",
     "mock_implementer",
     "mock_faulty",
 )
 
 _ADAPTERS: dict[str, ProviderAdapter] = {
-    "mock_architect": MockArchitectProvider(),
+    "mock_generalist": MockGeneralistProvider(),
     "mock_critic": MockCriticProvider(),
+    "mock_recommender": MockRecommenderProvider(),
+    "mock_architect": MockArchitectProvider(),
+    "mock_dev_critic": MockScaffoldCriticProvider(),
     "mock_implementer": MockImplementerProvider(),
     "mock_faulty": MockFaultyProvider(),
     "openai_responses": OpenAIResponsesProvider(),

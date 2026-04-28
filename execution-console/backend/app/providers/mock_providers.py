@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import time
 from abc import ABC, abstractmethod
 
@@ -9,6 +10,59 @@ from app.models import ProviderCallResult, ProviderCapability, ProviderRole, Pro
 
 def _prompt_fingerprint(prompt: str) -> str:
     return hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:12]
+
+
+def classify_mock_prompt(prompt: str) -> str:
+    """Deterministic topic bucket for mock replies and synthesis (no ML, no network)."""
+    p = prompt.lower()
+    has_currency = bool(re.search(r"[\$£€]", p)) or "usd" in p or "gbp" in p or "eur" in p
+    has_price_phrase = any(
+        x in p for x in ("under ", "below ", "less than ", "budget", "price", "costs ", " dollars", " bucks")
+    )
+    product = any(
+        x in p
+        for x in (
+            "laptop",
+            "laptops",
+            "macbook",
+            "chromebook",
+            "notebook",
+            "ultrabook",
+            "phone",
+            "tablet",
+            "camera",
+            "headphones",
+            "gpu",
+            "monitor",
+        )
+    )
+    if product or (has_currency and has_price_phrase) or ("best " in p and (has_currency or "under" in p)):
+        return "shopping"
+    if any(
+        x in p
+        for x in (
+            "fanout",
+            "synthesis",
+            "execution console",
+            "provider run",
+            "reframe",
+            "/runs/",
+            "pytest",
+            "verify_backend",
+            "uvicorn",
+            "fastapi",
+            "sqlite",
+        )
+    ):
+        return "software_meta"
+    return "general"
+
+
+def _clip_prompt(prompt: str, max_len: int = 200) -> str:
+    t = " ".join(prompt.split())
+    if len(t) <= max_len:
+        return t
+    return t[: max_len - 1] + "…"
 
 
 class MockProviderBase(ABC):
@@ -55,6 +109,198 @@ class MockProviderBase(ABC):
     def _format_output(self, prompt: str, role: ProviderRole, fingerprint: str) -> str: ...
 
 
+class MockGeneralistProvider(MockProviderBase):
+    @property
+    def provider_id(self) -> str:
+        return "mock_generalist"
+
+    @property
+    def display_name(self) -> str:
+        return "Generalist"
+
+    def _format_output(self, prompt: str, role: ProviderRole, fingerprint: str) -> str:
+        _ = role
+        bucket = classify_mock_prompt(prompt)
+        clip = _clip_prompt(prompt, 200)
+        if bucket == "shopping":
+            return "\n".join(
+                [
+                    "## Generalist",
+                    f"- **Reflecting your question**: {clip}",
+                    "",
+                    "### How to think about it",
+                    "- Start from **how you will use it day to day** (mobility, screen work, creative workloads, gaming, battery life).",
+                    "- **Prices, sales, and model availability change quickly**; treat specific SKUs as examples until you verify current listings.",
+                    "",
+                    "### Practical angles",
+                    "- **Performance vs portability** usually trades battery, weight, and fan noise against GPU/CPU headroom.",
+                    "- **Ecosystem and OS** (Windows, macOS, Linux) can matter as much as raw specs for apps and workflows.",
+                    f"- **Trace**: `{fingerprint}` (deterministic mock; not live shopping data).",
+                ]
+            )
+        if bucket == "software_meta":
+            return "\n".join(
+                [
+                    "## Generalist",
+                    f"- **Reflecting your question**: {clip}",
+                    "",
+                    "### Framing",
+                    "- You are describing an **integration-style workflow** (multiple steps, persisted outputs, verification).",
+                    "- A good mental model is: define inputs, run each stage deliberately, then inspect artifacts before declaring success.",
+                    "",
+                    "### What to watch",
+                    "- Environment drift (dependencies, ports, database path) is the usual surprise in local runs.",
+                    f"- **Trace**: `{fingerprint}` (deterministic mock).",
+                ]
+            )
+        return "\n".join(
+            [
+                "## Generalist",
+                f"- **Reflecting your question**: {clip}",
+                "",
+                "### Summary",
+                "- Restate the goal in one sentence, then list **2–4 plausible approaches** with the main trade-off for each.",
+                "- Call out **who the decision affects** and what “good enough” looks like on a tight timeline.",
+                "",
+                "### Next refinement",
+                "- Add **constraints** (time, budget, quality bar, risk tolerance) so recommendations can narrow.",
+                f"- **Trace**: `{fingerprint}` (deterministic mock).",
+            ]
+        )
+
+
+class MockCriticProvider(MockProviderBase):
+    """User-facing critic: constraints, risks, and missing information."""
+
+    @property
+    def provider_id(self) -> str:
+        return "mock_critic"
+
+    @property
+    def display_name(self) -> str:
+        return "Critic"
+
+    def _format_output(self, prompt: str, role: ProviderRole, fingerprint: str) -> str:
+        _ = role
+        bucket = classify_mock_prompt(prompt)
+        clip = _clip_prompt(prompt, 200)
+        if bucket == "shopping":
+            return "\n".join(
+                [
+                    "## Critic",
+                    f"- **Your question**: {clip}",
+                    "",
+                    "### Missing constraints",
+                    "- **Operating system** needs (or lock-in to a specific ecosystem).",
+                    "- **Primary use case** intensity: browsing/office vs software dev vs gaming vs video/3D.",
+                    "- **Portability**: weight limits, bag size, need for all-day battery away from outlets.",
+                    "- **Display**: size, resolution, matte vs glossy, color accuracy needs.",
+                    "- **Performance floor**: integrated vs discrete GPU, RAM and storage minimums, upgradeability.",
+                    "- **Support**: warranty length, accidental damage, regional service quality.",
+                    "",
+                    "### Risks",
+                    "- **Stale pricing**: mock answers cannot reflect current deals, tax, or shipping.",
+                    "- **Spec sheet traps**: peak wattage vs sustained performance, keyboard feel, and thermals matter in real use.",
+                    f"- **Trace**: `{fingerprint}` (deterministic mock).",
+                ]
+            )
+        if bucket == "software_meta":
+            return "\n".join(
+                [
+                    "## Critic",
+                    f"- **Your question**: {clip}",
+                    "",
+                    "### Risks",
+                    "- Skipping a step (for example reframing or policy checks) can make later results look valid when they are not.",
+                    "- Local-only mocks will not catch production-only failures: auth, HTTPS cookies, real provider quotas, and latency.",
+                    "",
+                    "### Gaps",
+                    "- Confirm **which environment** this run targets (developer laptop vs CI vs shared server).",
+                    "- Ensure **secrets and keys** are never committed; mocks should stay the default in shared demos.",
+                    f"- **Trace**: `{fingerprint}` (deterministic mock).",
+                ]
+            )
+        return "\n".join(
+            [
+                "## Critic",
+                f"- **Your question**: {clip}",
+                "",
+                "### Missing assumptions",
+                "- **Success criteria** and how you will measure them.",
+                "- **Stakeholders** who can veto or redirect the work.",
+                "- **Timeline and budget**, including opportunity cost of delay.",
+                "",
+                "### Failure modes",
+                "- Over-fitting a plan to today’s constraints while ignoring **reversibility** and **exit options**.",
+                "- Confusing activity (busywork) with progress toward the stated outcome.",
+                f"- **Trace**: `{fingerprint}` (deterministic mock).",
+            ]
+        )
+
+
+class MockRecommenderProvider(MockProviderBase):
+    @property
+    def provider_id(self) -> str:
+        return "mock_recommender"
+
+    @property
+    def display_name(self) -> str:
+        return "Recommender"
+
+    def _format_output(self, prompt: str, role: ProviderRole, fingerprint: str) -> str:
+        _ = role
+        bucket = classify_mock_prompt(prompt)
+        clip = _clip_prompt(prompt, 200)
+        if bucket == "shopping":
+            return "\n".join(
+                [
+                    "## Recommender",
+                    f"- **Your question**: {clip}",
+                    "",
+                    "### Decision framework",
+                    "1. Pick **two priorities** you will not compromise on (examples: battery + quiet operation, or GPU + high refresh display).",
+                    "2. Choose **OS and form factor** (13–14in portability vs 15–16in workspace).",
+                    "3. Shortlist **3–5 models**, then compare **warranty**, reviews, thermals, keyboard, and trackpad.",
+                    "",
+                    "### Note on prices",
+                    "- Any model names you see elsewhere should be **double-checked** against current retailers; this mock does not browse the web.",
+                    "",
+                    "**Follow-up**: What is your primary use (gaming, coding, office, school, travel) and do you need Windows, macOS, or either?",
+                    f"- **Trace**: `{fingerprint}` (deterministic mock).",
+                ]
+            )
+        if bucket == "software_meta":
+            return "\n".join(
+                [
+                    "## Recommender",
+                    f"- **Your question**: {clip}",
+                    "",
+                    "### Recommended next step",
+                    "- Run your **end-to-end script** on a clean environment (fresh DB path) and keep logs for each stage.",
+                    "- Capture **artifacts** (exports, synthesis summary) and review them before treating the run as done.",
+                    "",
+                    "### If something fails",
+                    "- Isolate whether it is **data**, **configuration**, or **network**; fix the narrowest layer first.",
+                    f"- **Trace**: `{fingerprint}` (deterministic mock).",
+                ]
+            )
+        return "\n".join(
+            [
+                "## Recommender",
+                f"- **Your question**: {clip}",
+                "",
+                "### Recommendation",
+                "- Choose the option that **best survives** the critic’s list of gaps while meeting your top two priorities.",
+                "",
+                "### Next step",
+                "- Run a **small experiment** (time-boxed) to validate the riskiest assumption; then revisit scope.",
+                "",
+                "**Follow-up**: What deadline matters most, and what would you consider a successful outcome?",
+                f"- **Trace**: `{fingerprint}` (deterministic mock).",
+            ]
+        )
+
+
 class MockArchitectProvider(MockProviderBase):
     @property
     def provider_id(self) -> str:
@@ -62,12 +308,12 @@ class MockArchitectProvider(MockProviderBase):
 
     @property
     def display_name(self) -> str:
-        return "Mock Architect"
+        return "Development Architect (scaffold)"
 
     def _format_output(self, prompt: str, role: ProviderRole, fingerprint: str) -> str:
         return "\n".join(
             [
-                "## Architecture perspective (mock)",
+                "## Architecture perspective (development scaffold)",
                 f"- **Role**: {role}",
                 f"- **Input fingerprint**: `{fingerprint}`",
                 "",
@@ -86,19 +332,21 @@ class MockArchitectProvider(MockProviderBase):
         )
 
 
-class MockCriticProvider(MockProviderBase):
+class MockScaffoldCriticProvider(MockProviderBase):
+    """Deterministic repo-scaffold critic for development presets and regression tests."""
+
     @property
     def provider_id(self) -> str:
-        return "mock_critic"
+        return "mock_dev_critic"
 
     @property
     def display_name(self) -> str:
-        return "Mock Critic"
+        return "Development Critic (scaffold)"
 
     def _format_output(self, prompt: str, role: ProviderRole, fingerprint: str) -> str:
         return "\n".join(
             [
-                "## Critique / risk review (mock)",
+                "## Critique / risk review (development scaffold)",
                 f"- **Role**: {role}",
                 f"- **Input fingerprint**: `{fingerprint}`",
                 "",
@@ -123,12 +371,12 @@ class MockImplementerProvider(MockProviderBase):
 
     @property
     def display_name(self) -> str:
-        return "Mock Implementer"
+        return "Development Implementer (scaffold)"
 
     def _format_output(self, prompt: str, role: ProviderRole, fingerprint: str) -> str:
         return "\n".join(
             [
-                "## Implementation plan (mock)",
+                "## Implementation plan (development scaffold)",
                 f"- **Role**: {role}",
                 f"- **Input fingerprint**: `{fingerprint}`",
                 "",

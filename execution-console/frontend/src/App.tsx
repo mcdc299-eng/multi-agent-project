@@ -45,8 +45,11 @@ import type {
 } from "./types";
 
 const DEFAULT_FANOUT_ROLES: Record<string, ProviderRole> = {
-  mock_architect: "architect",
+  mock_generalist: "researcher",
   mock_critic: "critic",
+  mock_recommender: "synthesizer",
+  mock_architect: "architect",
+  mock_dev_critic: "critic",
   mock_implementer: "implementer",
   mock_faulty: "critic",
   openai_responses: "architect",
@@ -86,21 +89,28 @@ const ROOM_BEHAVIORS: { value: ChatMode; roomLabel: string; hint: string }[] = [
   },
 ];
 
+const DEFAULT_ROOM_PROVIDER_IDS = ["mock_generalist", "mock_critic", "mock_recommender"] as const;
+
 const AGENT_PRESETS: { key: string; label: string; providerIds: string[] }[] = [
   {
     key: "balanced",
-    label: "Balanced trio",
-    providerIds: ["mock_architect", "mock_critic", "mock_implementer"],
+    label: "Default room",
+    providerIds: [...DEFAULT_ROOM_PROVIDER_IDS],
   },
   {
-    key: "architect_critic",
-    label: "Architect + critic",
-    providerIds: ["mock_architect", "mock_critic"],
+    key: "debate_trio",
+    label: "Debate trio",
+    providerIds: [...DEFAULT_ROOM_PROVIDER_IDS],
   },
   {
-    key: "all_mocks",
-    label: "All mock agents",
-    providerIds: ["mock_architect", "mock_critic", "mock_implementer", "mock_faulty"],
+    key: "implementation_scaffold",
+    label: "Implementation (scaffold)",
+    providerIds: ["mock_architect", "mock_dev_critic", "mock_implementer"],
+  },
+  {
+    key: "dev_stress",
+    label: "Dev mocks + fault injection",
+    providerIds: ["mock_architect", "mock_dev_critic", "mock_implementer", "mock_faulty"],
   },
 ];
 
@@ -201,11 +211,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [providers, setProviders] = useState<ProviderCapability[]>([]);
-  const [selectedProviderIds, setSelectedProviderIds] = useState<string[]>([
-    "mock_architect",
-    "mock_critic",
-    "mock_implementer",
-  ]);
+  const [selectedProviderIds, setSelectedProviderIds] = useState<string[]>([...DEFAULT_ROOM_PROVIDER_IDS]);
   const [agentPresetKey, setAgentPresetKey] = useState<string>("balanced");
   const [providerRoles, setProviderRoles] = useState<Record<string, ProviderRole>>({});
   const [providerRuns, setProviderRuns] = useState<ProviderRunRecord[]>([]);
@@ -244,6 +250,9 @@ export default function App() {
     setImplementationTask(null);
     setCompression(null);
     setRawAsk("");
+    setAgentPresetKey("balanced");
+    setSelectedProviderIds([...DEFAULT_ROOM_PROVIDER_IDS]);
+    setProviderRoles({});
   };
 
   const applyAgentPreset = (key: string) => {

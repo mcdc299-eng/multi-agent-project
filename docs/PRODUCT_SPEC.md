@@ -48,3 +48,7 @@ The backend continues to support:
 - Persistence, auth, exports, and policy preview
 
 The **frontend** presents the above as **chat first**, **advanced second**.
+
+## Default mock agents (placeholder quality)
+
+Out of the box, **local mock providers** let anyone try the product without API keys. The default trio (**Generalist**, **Critic**, **Recommender**) responds in plain language tied to the user’s question (e.g. product trade-offs, missing constraints, a decision framework). They do **not** browse the web or return live prices. Separate **development scaffold** mocks keep deterministic repo-style text for tests. Credible recommendations for real purchases or proprietary contexts still require **enabled real providers** (and, in future slices, optional search).

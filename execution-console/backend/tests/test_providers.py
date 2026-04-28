@@ -19,7 +19,17 @@ def test_get_providers_lists_mock_and_real_capabilities(client: TestClient) -> N
     assert r.status_code == 200
     caps = r.json()
     ids = {c["provider_id"] for c in caps}
-    assert {"mock_architect", "mock_critic", "mock_implementer"}.issubset(ids)
+    assert {
+        "mock_generalist",
+        "mock_critic",
+        "mock_recommender",
+        "mock_architect",
+        "mock_dev_critic",
+        "mock_implementer",
+        "mock_faulty",
+    }.issubset(ids)
+    ordered = [c["provider_id"] for c in caps if c["provider_type"] == "mock"]
+    assert ordered.index("mock_generalist") < ordered.index("mock_architect")
     assert "openai_responses" in ids
     assert "anthropic_messages" in ids
 
@@ -43,11 +53,11 @@ def test_fanout_saves_provider_runs(client: TestClient) -> None:
     run_id = _create_run(client)
     client.post(f"/runs/{run_id}/reframe")
     body = {
-        "selected_providers": ["mock_architect", "mock_critic", "mock_implementer"],
+        "selected_providers": ["mock_generalist", "mock_critic", "mock_recommender"],
         "provider_roles": {
-            "mock_architect": "architect",
+            "mock_generalist": "researcher",
             "mock_critic": "critic",
-            "mock_implementer": "implementer",
+            "mock_recommender": "synthesizer",
         },
     }
     fan = client.post(f"/runs/{run_id}/fanout", json=body)
@@ -82,9 +92,9 @@ def test_fanout_one_provider_error_continues(client: TestClient) -> None:
     fan = client.post(
         f"/runs/{run_id}/fanout",
         json={
-            "selected_providers": ["mock_architect", "mock_faulty", "mock_critic"],
+            "selected_providers": ["mock_generalist", "mock_faulty", "mock_critic"],
             "provider_roles": {
-                "mock_architect": "architect",
+                "mock_generalist": "researcher",
                 "mock_faulty": "critic",
                 "mock_critic": "critic",
             },
@@ -95,7 +105,7 @@ def test_fanout_one_provider_error_continues(client: TestClient) -> None:
     assert len(rows) == 3
     statuses = {r["provider_id"]: r["status"] for r in rows}
     assert statuses["mock_faulty"] == "error"
-    assert statuses["mock_architect"] == "success"
+    assert statuses["mock_generalist"] == "success"
 
 
 def test_fanout_disabled_real_provider_records_error(client: TestClient) -> None:
@@ -150,8 +160,8 @@ def test_synthesize_with_specific_provider_run_ids(client: TestClient) -> None:
     fan = client.post(
         f"/runs/{run_id}/fanout",
         json={
-            "selected_providers": ["mock_architect", "mock_critic"],
-            "provider_roles": {"mock_architect": "architect", "mock_critic": "critic"},
+            "selected_providers": ["mock_architect", "mock_dev_critic"],
+            "provider_roles": {"mock_architect": "architect", "mock_dev_critic": "critic"},
         },
     )
     pr_ids = [r["id"] for r in fan.json()["provider_runs"]]

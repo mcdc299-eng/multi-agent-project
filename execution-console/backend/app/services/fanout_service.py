@@ -9,8 +9,11 @@ from app.services.provider_run_store import save_provider_run
 from app.services.run_store import get_run
 
 _DEFAULT_ROLES: dict[str, ProviderRole] = {
-    "mock_architect": "architect",
+    "mock_generalist": "researcher",
     "mock_critic": "critic",
+    "mock_recommender": "synthesizer",
+    "mock_architect": "architect",
+    "mock_dev_critic": "critic",
     "mock_implementer": "implementer",
     "mock_faulty": "critic",
     "openai_responses": "architect",

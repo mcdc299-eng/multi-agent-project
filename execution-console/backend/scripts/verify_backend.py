@@ -149,7 +149,14 @@ def main() -> int:
                 prov_json = providers.json() if providers.status_code == 200 else []
                 prov_by_id = {p.get("provider_id"): p for p in prov_json} if isinstance(prov_json, list) else {}
                 prov_ids = set(prov_by_id.keys())
-                mock_ids = {"mock_architect", "mock_critic", "mock_implementer"}
+                mock_ids = {
+                    "mock_generalist",
+                    "mock_critic",
+                    "mock_recommender",
+                    "mock_architect",
+                    "mock_dev_critic",
+                    "mock_implementer",
+                }
                 mocks_ok = all(
                     prov_by_id.get(mid, {}).get("requires_external_network") is False
                     and prov_by_id.get(mid, {}).get("provider_type") == "mock"
@@ -200,11 +207,11 @@ def main() -> int:
                 fanout = client.post(
                     f"/runs/{run_id}/fanout",
                     json={
-                        "selected_providers": ["mock_architect", "mock_critic", "mock_implementer"],
+                        "selected_providers": ["mock_generalist", "mock_critic", "mock_recommender"],
                         "provider_roles": {
-                            "mock_architect": "architect",
+                            "mock_generalist": "researcher",
                             "mock_critic": "critic",
-                            "mock_implementer": "implementer",
+                            "mock_recommender": "synthesizer",
                         },
                     },
                 )
@@ -249,7 +256,7 @@ def main() -> int:
                     markdown_export.status_code == 200
                     and "content_markdown" in markdown_export.json()
                     and "## Provider Runs" in md_text
-                    and "mock_architect" in md_text,
+                    and "mock_generalist" in md_text,
                     detail=f"status={markdown_export.status_code}, body={markdown_export.text}",
                 )
 
