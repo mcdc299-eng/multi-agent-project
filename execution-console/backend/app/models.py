@@ -55,6 +55,20 @@ class HealthResponse(BaseModel):
     service: str
 
 
+class AuthLoginRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=200)
+    password: str = Field(min_length=1, max_length=5000)
+
+
+class AuthStatusResponse(BaseModel):
+    auth_enabled: bool
+    authenticated: bool
+    username: str | None = None
+    mode: Literal["disabled", "enabled"] = "disabled"
+    misconfigured: bool = False
+    config_error: str | None = None
+
+
 class ReframeRequest(BaseModel):
     raw_ask: str = Field(min_length=5, max_length=5000)
     run_type: RunType

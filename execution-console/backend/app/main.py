@@ -1,10 +1,13 @@
 from contextlib import asynccontextmanager
 
-from fastapi import Body, FastAPI
+from fastapi import Body, FastAPI, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from starlette.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.models import (
+    AuthLoginRequest,
+    AuthStatusResponse,
     CompleteRunRequest,
     CompleteRunResponse,
     CompressRunRequest,
@@ -59,6 +62,13 @@ from app.services.decision_store import (
     list_decision_records,
 )
 from app.services.provider_policy import evaluate_provider_policy
+from app.services.auth_service import (
+    auth_config_error,
+    create_session_token,
+    get_auth_status,
+    require_auth,
+    verify_password,
+)
 from app.services.synthesis_service import execute_synthesis
 
 
@@ -83,10 +93,88 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+_PUBLIC_PATHS: tuple[tuple[str, str], ...] = (
+    ("GET", "/health"),
+    ("GET", "/auth/status"),
+    ("POST", "/auth/login"),
+    ("POST", "/auth/logout"),
+)
+
+
+@app.middleware("http")
+async def auth_gate(request: Request, call_next):
+    settings = get_settings()
+    if settings.auth_enabled and request.method != "OPTIONS":
+        allowed = any(
+            request.method == method and request.url.path == path
+            for method, path in _PUBLIC_PATHS
+        )
+        if not allowed:
+            try:
+                require_auth(request)
+            except HTTPException as exc:
+                return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+    return await call_next(request)
+
 
 @app.get("/health", response_model=HealthResponse)
 def health() -> HealthResponse:
     return HealthResponse(service=get_settings().service_name)
+
+
+@app.get("/auth/status", response_model=AuthStatusResponse)
+def auth_status(request: Request) -> AuthStatusResponse:
+    return get_auth_status(request)
+
+
+@app.post("/auth/login", response_model=AuthStatusResponse)
+def auth_login(payload: AuthLoginRequest, response: Response) -> AuthStatusResponse:
+    settings = get_settings()
+    if not settings.auth_enabled:
+        return AuthStatusResponse(
+            auth_enabled=False,
+            authenticated=True,
+            username=settings.auth_username,
+            mode="disabled",
+        )
+    err = auth_config_error(settings)
+    if err:
+        raise HTTPException(status_code=500, detail=err)
+    assert settings.auth_username is not None
+    assert settings.auth_password_hash is not None
+    if payload.username != settings.auth_username or not verify_password(
+        payload.password, settings.auth_password_hash
+    ):
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    token = create_session_token(settings.auth_username)
+    response.set_cookie(
+        key=settings.session_cookie_name,
+        value=token,
+        max_age=max(1, settings.session_ttl_hours) * 3600,
+        httponly=True,
+        samesite="lax",
+        secure=settings.cookie_secure,
+        path="/",
+    )
+    return AuthStatusResponse(
+        auth_enabled=True,
+        authenticated=True,
+        username=settings.auth_username,
+        mode="enabled",
+    )
+
+
+@app.post("/auth/logout", response_model=dict[str, str])
+def auth_logout(response: Response) -> dict[str, str]:
+    settings = get_settings()
+    response.delete_cookie(
+        key=settings.session_cookie_name,
+        httponly=True,
+        samesite="lax",
+        secure=settings.cookie_secure,
+        path="/",
+    )
+    return {"status": "ok"}
 
 
 @app.get("/providers", response_model=list[ProviderCapability])

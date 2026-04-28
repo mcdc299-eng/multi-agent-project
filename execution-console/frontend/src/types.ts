@@ -210,3 +210,12 @@ export interface SynthesisResponse {
   best_next_action: string;
   compressed_output_type: string;
 }
+
+export interface AuthStatusResponse {
+  auth_enabled: boolean;
+  authenticated: boolean;
+  username?: string | null;
+  mode: "disabled" | "enabled";
+  misconfigured: boolean;
+  config_error?: string | null;
+}

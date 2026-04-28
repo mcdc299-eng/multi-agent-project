@@ -2,6 +2,8 @@
 
 Date: 2026-04-27
 
+> Note: this audit captured status before Slice 10 auth gate. See `docs/AUTH_SETUP.md` for the current single-user authentication controls.
+
 ## Current implementation summary
 
 Slices 1-8 are implemented and coherent:

@@ -48,6 +48,18 @@ Classify requests appropriately before enabling real providers locally.
 - **Frontend:** `VITE_EXECUTION_CONSOLE_API_BASE_URL` points the browser at the API; it must not contain API keys (and does not).
 - **Auth:** not implemented. Treat every deployment without auth as **confidential** and **network-bound**.
 
+## Slice 10: Single-user authentication gate
+
+- Auth defaults to disabled for local development: `EXECUTION_CONSOLE_AUTH_ENABLED=false`.
+- For private VPS/public-domain testing, enable auth and configure:
+  - `EXECUTION_CONSOLE_AUTH_USERNAME`
+  - `EXECUTION_CONSOLE_AUTH_PASSWORD_HASH` (passlib hash, not plaintext)
+  - `EXECUTION_CONSOLE_SESSION_SECRET`
+- Sessions are HttpOnly signed cookies; frontend never stores passwords or raw session tokens in localStorage.
+- Cookie defaults: `HttpOnly=true`, `SameSite=lax`, `Secure` controlled by `EXECUTION_CONSOLE_COOKIE_SECURE`.
+- For HTTPS deployments set `EXECUTION_CONSOLE_COOKIE_SECURE=true`.
+- This is a **single-user MVP gate**, not enterprise auth (no OAuth, no multi-user identities, no RBAC).
+
 ## Repository Hygiene
 
 - Copy `execution-console/backend/.env.example` to `.env` on your machine only.

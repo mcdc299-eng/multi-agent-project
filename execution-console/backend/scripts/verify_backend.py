@@ -93,10 +93,18 @@ def main() -> int:
         "OPENAI_API_KEY": os.environ.get("OPENAI_API_KEY"),
         "ANTHROPIC_API_KEY": os.environ.get("ANTHROPIC_API_KEY"),
         "ENABLE_REAL_PROVIDERS": os.environ.get("ENABLE_REAL_PROVIDERS"),
+        "EXECUTION_CONSOLE_AUTH_ENABLED": os.environ.get("EXECUTION_CONSOLE_AUTH_ENABLED"),
+        "EXECUTION_CONSOLE_AUTH_USERNAME": os.environ.get("EXECUTION_CONSOLE_AUTH_USERNAME"),
+        "EXECUTION_CONSOLE_AUTH_PASSWORD_HASH": os.environ.get("EXECUTION_CONSOLE_AUTH_PASSWORD_HASH"),
+        "EXECUTION_CONSOLE_SESSION_SECRET": os.environ.get("EXECUTION_CONSOLE_SESSION_SECRET"),
     }
     os.environ.pop("OPENAI_API_KEY", None)
     os.environ.pop("ANTHROPIC_API_KEY", None)
     os.environ["ENABLE_REAL_PROVIDERS"] = "false"
+    os.environ["EXECUTION_CONSOLE_AUTH_ENABLED"] = "false"
+    os.environ.pop("EXECUTION_CONSOLE_AUTH_USERNAME", None)
+    os.environ.pop("EXECUTION_CONSOLE_AUTH_PASSWORD_HASH", None)
+    os.environ.pop("EXECUTION_CONSOLE_SESSION_SECRET", None)
 
     try:
         with TemporaryDirectory() as temp_dir:
@@ -111,6 +119,15 @@ def main() -> int:
                     and health.json().get("status") == "ok"
                     and health.json().get("service") == "execution-console",
                     detail=f"status={health.status_code}, body={health.text}",
+                )
+                auth_status = client.get("/auth/status")
+                auth_body = auth_status.json() if auth_status.status_code == 200 else {}
+                ok &= _check(
+                    "GET /auth/status (default auth disabled)",
+                    auth_status.status_code == 200
+                    and auth_body.get("auth_enabled") is False
+                    and auth_body.get("authenticated") is True,
+                    detail=f"status={auth_status.status_code}, body={auth_status.text}",
                 )
 
                 _cors_settings = get_settings()

@@ -6,3 +6,5 @@ httpx
 openai
 anthropic
 python-dotenv
+passlib[bcrypt]
+itsdangerous

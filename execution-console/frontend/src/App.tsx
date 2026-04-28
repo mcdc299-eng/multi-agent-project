@@ -8,11 +8,14 @@ import {
   fetchProviderPolicy,
   fanoutRun,
   getApiBaseUrl,
+  getAuthStatus,
   generatePersistedImplementationTask,
+  login,
   listArtifacts,
   listProviderRuns,
   listProviders,
   listRuns,
+  logout,
   reframeRun,
   synthesizeRun,
 } from "./api";
@@ -24,6 +27,7 @@ import { RunReviewPanel } from "./components/RunReviewPanel";
 import { RunTypeSelector } from "./components/RunTypeSelector";
 import { SensitivitySelector } from "./components/SensitivitySelector";
 import type {
+  AuthStatusResponse,
   ArtifactRecord,
   CompressionResponse,
   ImplementationTarget,
@@ -84,8 +88,35 @@ export default function App() {
   const [synthesis, setSynthesis] = useState<SynthesisResponse | null>(null);
   const [providerPolicy, setProviderPolicy] = useState<ProviderPolicyResponse | null>(null);
   const [externalProviderConfirm, setExternalProviderConfirm] = useState(false);
+  const [authStatus, setAuthStatus] = useState<AuthStatusResponse | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [loginUsername, setLoginUsername] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
 
   useEffect(() => {
+    void (async () => {
+      try {
+        const status = await getAuthStatus();
+        setAuthStatus(status);
+        if (status.username) {
+          setLoginUsername(status.username);
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to load auth status");
+      } finally {
+        setAuthLoading(false);
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
+    if (!authStatus) {
+      return;
+    }
+    if (authStatus.auth_enabled && !authStatus.authenticated) {
+      setProviders([]);
+      return;
+    }
     void (async () => {
       try {
         const list = await listProviders();
@@ -94,7 +125,7 @@ export default function App() {
         setError(err instanceof Error ? err.message : "Failed to load providers");
       }
     })();
-  }, []);
+  }, [authStatus]);
 
   useEffect(() => {
     setExternalProviderConfirm(false);
@@ -332,9 +363,106 @@ export default function App() {
     }
   };
 
+  const onLogin = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const status = await login({ username: loginUsername, password: loginPassword });
+      setAuthStatus(status);
+      setLoginPassword("");
+      await refreshRuns();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Login failed");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const onLogout = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      await logout();
+      const status = await getAuthStatus();
+      setAuthStatus(status);
+      setCurrentRunId(null);
+      setRuns([]);
+      setArtifacts([]);
+      setProviderRuns([]);
+      setSynthesis(null);
+      setReframe(null);
+      setImplementationTask(null);
+      setCompression(null);
+      setExportMarkdownText("");
+      setExportJsonText("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Logout failed");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (authLoading) {
+    return (
+      <main className="ec-app">
+        <section className="ec-card">
+          <h2>Authentication</h2>
+          <p>Loading authentication status...</p>
+        </section>
+      </main>
+    );
+  }
+
+  if (authStatus?.auth_enabled && !authStatus.authenticated) {
+    return (
+      <main className="ec-app">
+        <h1>Multi-Agent Execution Console (Slice 10)</h1>
+        <section className="ec-card">
+          <h2>Sign in</h2>
+          {authStatus.misconfigured ? (
+            <p className="ec-error-banner">
+              Auth is enabled but misconfigured: {authStatus.config_error || "missing required values"}.
+            </p>
+          ) : (
+            <>
+              <p>Single-user authentication is enabled for this instance.</p>
+              <label style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 10 }}>
+                Username
+                <input
+                  className="ec-textarea"
+                  style={{ minHeight: 44 }}
+                  value={loginUsername}
+                  onChange={(e) => setLoginUsername(e.target.value)}
+                  disabled={loading}
+                />
+              </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 10 }}>
+                Password
+                <input
+                  type="password"
+                  className="ec-textarea"
+                  style={{ minHeight: 44 }}
+                  value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                  disabled={loading}
+                />
+              </label>
+              <div className="ec-actions">
+                <button type="button" className="ec-btn ec-btn-primary" onClick={onLogin} disabled={loading}>
+                  Login
+                </button>
+              </div>
+            </>
+          )}
+          {error ? <p className="ec-error-banner">Error: {error}</p> : null}
+        </section>
+      </main>
+    );
+  }
+
   return (
     <main className="ec-app">
-      <h1>Multi-Agent Execution Console (Slice 8)</h1>
+      <h1>Multi-Agent Execution Console (Slice 10)</h1>
       <p className="ec-intro">
         Mock fanout works offline. OpenAI and Anthropic are opt-in via server <code>.env</code> only; API keys
         never leave the backend. Work-related, private, and sensitive runs require an explicit confirmation
@@ -355,6 +483,20 @@ export default function App() {
               <code>{currentRunId}</code>
             ) : (
               <span style={{ color: "#64748b" }}>None selected</span>
+            )}
+          </dd>
+          <dt>Auth</dt>
+          <dd>
+            {authStatus?.auth_enabled ? (
+              <>
+                enabled{authStatus.username ? ` (${authStatus.username})` : ""}
+                {" "}
+                <button type="button" className="ec-btn" onClick={onLogout} disabled={loading}>
+                  Logout
+                </button>
+              </>
+            ) : (
+              "disabled (local development mode)"
             )}
           </dd>
         </dl>

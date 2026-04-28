@@ -11,6 +11,10 @@ def _isolate_real_provider_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ENABLE_REAL_PROVIDERS", "false")
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("EXECUTION_CONSOLE_AUTH_ENABLED", "false")
+    monkeypatch.delenv("EXECUTION_CONSOLE_AUTH_USERNAME", raising=False)
+    monkeypatch.delenv("EXECUTION_CONSOLE_AUTH_PASSWORD_HASH", raising=False)
+    monkeypatch.delenv("EXECUTION_CONSOLE_SESSION_SECRET", raising=False)
 
 
 @pytest.fixture()

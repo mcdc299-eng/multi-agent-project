@@ -1,4 +1,5 @@
 import type {
+  AuthStatusResponse,
   ArtifactRecord,
   CompleteRunResponse,
   CompressionResponse,
@@ -37,6 +38,7 @@ async function postJson<T>(path: string, body: object): Promise<T> {
   const response = await fetch(`${BASE_URL}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    credentials: "include",
     body: JSON.stringify(body),
   });
   if (!response.ok) {
@@ -46,7 +48,7 @@ async function postJson<T>(path: string, body: object): Promise<T> {
 }
 
 async function getJson<T>(path: string): Promise<T> {
-  const response = await fetch(`${BASE_URL}${path}`);
+  const response = await fetch(`${BASE_URL}${path}`, { credentials: "include" });
   if (!response.ok) {
     throw new Error(`Request failed (${response.status}): ${await response.text()}`);
   }
@@ -175,4 +177,19 @@ export function completeRun(
   return postJson<CompleteRunResponse>(`/runs/${runId}/complete`, {
     decision_record: decisionRecord,
   });
+}
+
+export function getAuthStatus(): Promise<AuthStatusResponse> {
+  return getJson<AuthStatusResponse>("/auth/status");
+}
+
+export function login(input: {
+  username: string;
+  password: string;
+}): Promise<AuthStatusResponse> {
+  return postJson<AuthStatusResponse>("/auth/login", input);
+}
+
+export function logout(): Promise<{ status: string }> {
+  return postJson<{ status: string }>("/auth/logout", {});
 }

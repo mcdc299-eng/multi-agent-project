@@ -1,6 +1,6 @@
 # Execution Console
 
-## Slice 8
+## Slice 10
 
 - **Mocks:** always available (`mock_architect`, `mock_critic`, `mock_implementer`, `mock_faulty`); deterministic, no network. They **never** require external-provider confirmation.
 - **Real providers (opt-in):** `openai_responses` (OpenAI Responses API), `anthropic_messages` (Anthropic Messages API), official Python SDKs only.
@@ -11,6 +11,7 @@
 - **Private network access (not public):** backend **CORS** defaults to `http://127.0.0.1:5173` and `http://localhost:5173`. Set **`EXECUTION_CONSOLE_CORS_ORIGINS`** (comma-separated) for Tailscale/LAN phone dev URLs. Frontend API URL: **`VITE_EXECUTION_CONSOLE_API_BASE_URL`** in `frontend/.env` (see `frontend/.env.example`). There is **no production auth** yet—use only on a **trusted** Tailscale or LAN; **do not** port-forward or expose URLs on the public internet.
 - **Run completion (Slice 8):** `GET /runs/{id}/review` returns `recommended_completion_type`, `missing_items`, and `completion_status`. `POST /runs/{id}/complete` with a **decision record** sets `completion_status` to **`completed`**, or **`deferred`** when `compressed_output_type` is **`defer_with_reason`**, writes a row to **`decision_records`**, and creates a **`decision_record`** artifact. Markdown/JSON exports include **Decision Records** and **Completion**.
 - **Completion is terminal in MVP:** once a run is `completed` or `deferred`, `POST /runs/{id}/complete` returns **409 Conflict** and does not create another decision record/artifact. A future slice may add explicit reopen/revision flows.
+- **Single-user auth gate (Slice 10):** optional login protection for private VPS/public-domain testing. Endpoints: `GET /auth/status`, `POST /auth/login`, `POST /auth/logout`. When enabled, all endpoints except `/health` and `/auth/*` require authentication.
 
 ## Database
 
@@ -72,6 +73,13 @@ ANTHROPIC_API_KEY=
 ANTHROPIC_MODEL=claude-sonnet-4-5
 ENABLE_REAL_PROVIDERS=false
 # EXECUTION_CONSOLE_CORS_ORIGINS=http://127.0.0.1:5173,http://localhost:5173
+# EXECUTION_CONSOLE_AUTH_ENABLED=false
+# EXECUTION_CONSOLE_AUTH_USERNAME=
+# EXECUTION_CONSOLE_AUTH_PASSWORD_HASH=
+# EXECUTION_CONSOLE_SESSION_SECRET=
+# EXECUTION_CONSOLE_SESSION_COOKIE_NAME=execution_console_session
+# EXECUTION_CONSOLE_SESSION_TTL_HOURS=24
+# EXECUTION_CONSOLE_COOKIE_SECURE=false
 ```
 
 Example file: `frontend/.env.example`
@@ -82,8 +90,31 @@ VITE_EXECUTION_CONSOLE_API_BASE_URL=http://127.0.0.1:8000
 
 - **Mock-only:** leave `ENABLE_REAL_PROVIDERS=false` (or unset) and/or leave keys blank. Tests and the default verifier use this mode; **no real network calls** in `pytest`.
 - **Real providers:** set keys and `ENABLE_REAL_PROVIDERS=true`, restart `uvicorn`. Optional: run `python scripts\verify_backend.py` with those variables set in the shell to attempt the optional live smoke step (see script output; failures are WARN only).
+- **Auth disabled (default local dev):** app behaves as before.
+- **Auth enabled:** configure username/password hash/session secret; then login in UI or call `/auth/login`. For HTTPS deployments set `EXECUTION_CONSOLE_COOKIE_SECURE=true`.
+
+Generate password hash locally:
+
+```powershell
+cd backend
+python scripts\hash_password.py
+```
 
 ## Endpoints
+
+### Auth
+
+```powershell
+Invoke-RestMethod -Method GET -Uri "http://127.0.0.1:8000/auth/status"
+```
+
+```powershell
+$body = @{ username = "YOUR_USERNAME"; password = "YOUR_PASSWORD" } | ConvertTo-Json
+Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8000/auth/login" -ContentType "application/json" -Body $body
+Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8000/auth/logout" -ContentType "application/json" -Body "{}"
+```
+
+See also `..\docs\AUTH_SETUP.md` for full auth setup.
 
 ### Providers
 

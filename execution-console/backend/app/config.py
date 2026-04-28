@@ -77,6 +77,32 @@ class Settings(BaseModel):
         default_factory=lambda: os.getenv("EXECUTION_CONSOLE_BACKEND_HOST", "127.0.0.1").strip() or "127.0.0.1"
     )
     backend_port: int = Field(default_factory=_backend_port)
+    auth_enabled: bool = Field(
+        default_factory=lambda: _truthy_env("EXECUTION_CONSOLE_AUTH_ENABLED", False)
+    )
+    auth_username: str | None = Field(
+        default_factory=lambda: _strip_or_none("EXECUTION_CONSOLE_AUTH_USERNAME")
+    )
+    auth_password_hash: str | None = Field(
+        default_factory=lambda: _strip_or_none("EXECUTION_CONSOLE_AUTH_PASSWORD_HASH")
+    )
+    session_secret: str | None = Field(
+        default_factory=lambda: _strip_or_none("EXECUTION_CONSOLE_SESSION_SECRET")
+    )
+    session_cookie_name: str = Field(
+        default_factory=lambda: (
+            os.getenv("EXECUTION_CONSOLE_SESSION_COOKIE_NAME", "execution_console_session").strip()
+            or "execution_console_session"
+        )
+    )
+    session_ttl_hours: int = Field(
+        default_factory=lambda: int(
+            (os.getenv("EXECUTION_CONSOLE_SESSION_TTL_HOURS", "24").strip() or "24")
+        )
+    )
+    cookie_secure: bool = Field(
+        default_factory=lambda: _truthy_env("EXECUTION_CONSOLE_COOKIE_SECURE", False)
+    )
 
 
 def get_settings() -> Settings:
