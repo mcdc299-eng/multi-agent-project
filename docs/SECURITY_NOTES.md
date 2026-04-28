@@ -8,20 +8,35 @@
 - Do not use browser automation against third-party sites from this project without explicit policy.
 - Do not use unofficial provider APIs or scraped endpoints.
 
-## Slice 5: Real Providers (OpenAI / Anthropic)
+## Slice 5–6: Real Providers (OpenAI / Anthropic) and External Confirmation
 
 - Real outbound calls are **opt-in** via `ENABLE_REAL_PROVIDERS=true` **and** valid API keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`).
-- With keys unset or `ENABLE_REAL_PROVIDERS=false`, adapters return a structured **disabled** error result and **do not** call external APIs.
+- With keys unset or `ENABLE_REAL_PROVIDERS=false`, fanout records **`provider_disabled:`** and **does not** call external APIs.
 - The UI may show **enabled/disabled** and a **disabled_reason** string; it never receives secret values.
-- **Sensitive** or **work-related** prompts should receive explicit operator confirmation before external fanout in a future slice; today the console does not enforce that gate automatically.
+
+### Slice 6: Sensitivity and confirmation
+
+External providers are those with **`requires_external_network: true`** in `/providers`. **Mock/local providers** never need external confirmation.
+
+| Sensitivity       | External fanout without `external_provider_confirmation` |
+|-------------------|------------------------------------------------------------|
+| `shareable`       | Allowed                                                    |
+| `project-related` | Allowed (policy may surface `info` warning in `/provider-policy`) |
+| `work-related`    | Blocked → `external_provider_blocked:` on provider run     |
+| `private`         | Blocked → `external_provider_blocked:`                     |
+| `sensitive`       | Blocked → `external_provider_blocked:` (policy `warning_level: high`) |
+
+The backend evaluates policy **per provider** during fanout. Disabled providers are handled **before** confirmation: **`provider_disabled:`** without network I/O.
+
+Use **`POST /runs/{run_id}/provider-policy`** for a safe preview (no keys, no outbound calls).
 
 ## Sensitivity Levels
 
-- `shareable`
-- `project-related`
-- `work-related`
-- `private`
-- `sensitive`
+- `shareable` — external allowed without extra confirmation.
+- `project-related` — external allowed without extra confirmation; informational policy note.
+- `work-related` — external requires explicit confirmation on fanout.
+- `private` — external requires explicit confirmation on fanout.
+- `sensitive` — external requires explicit confirmation; strongest policy warning.
 
 Classify requests appropriately before enabling real providers locally.
 

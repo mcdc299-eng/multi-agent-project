@@ -4,6 +4,7 @@ from fastapi import HTTPException
 
 from app.models import FanoutRequest, FanoutResponse, ProviderRole
 from app.providers.registry import get_provider
+from app.services.provider_policy import evaluate_single_provider_policy
 from app.services.provider_run_store import save_provider_run
 from app.services.run_store import get_run
 
@@ -15,6 +16,31 @@ _DEFAULT_ROLES: dict[str, ProviderRole] = {
     "openai_responses": "architect",
     "anthropic_messages": "implementer",
 }
+
+
+def _format_run_error(prefix: str, message: str | None) -> str:
+    m = (message or "").strip()
+    if not m:
+        return f"{prefix}: (no detail)"
+    if m.startswith(f"{prefix}:"):
+        return m
+    return f"{prefix}: {m}"
+
+
+def _normalize_adapter_error(message: str | None) -> str:
+    m = (message or "").strip()
+    if not m:
+        return _format_run_error("provider_error", "empty provider response")
+    if m.startswith(
+        (
+            "external_provider_blocked:",
+            "provider_disabled:",
+            "provider_error:",
+            "unknown_provider:",
+        )
+    ):
+        return m
+    return _format_run_error("provider_error", m)
 
 
 async def execute_fanout(run_id: str, payload: FanoutRequest) -> FanoutResponse:
@@ -29,7 +55,7 @@ async def execute_fanout(run_id: str, payload: FanoutRequest) -> FanoutResponse:
         except KeyError:
             raise HTTPException(
                 status_code=400,
-                detail=f"Unknown provider_id: {provider_id!r}. Use GET /providers for available ids.",
+                detail=f"unknown_provider: {provider_id!r} is not registered. Use GET /providers.",
             )
         role: ProviderRole | None = role_map.get(provider_id) or _DEFAULT_ROLES.get(provider_id)
         if role is None:
@@ -37,9 +63,11 @@ async def execute_fanout(run_id: str, payload: FanoutRequest) -> FanoutResponse:
                 status_code=400,
                 detail=f"No default ProviderRole for {provider_id!r}; supply provider_roles in the request body.",
             )
-        try:
-            result = await adapter.send_prompt(prompt, role)
-        except Exception as exc:  # noqa: BLE001 — capture without aborting fanout
+
+        cap = adapter.capabilities
+        policy = evaluate_single_provider_policy(run, cap)
+
+        if not cap.enabled:
             pr = save_provider_run(
                 run_id=run_id,
                 provider_id=provider_id,
@@ -47,7 +75,42 @@ async def execute_fanout(run_id: str, payload: FanoutRequest) -> FanoutResponse:
                 model=getattr(adapter, "model", None),
                 status="error",
                 output=None,
-                error=f"provider_exception: {exc}",
+                error=_format_run_error("provider_disabled", cap.disabled_reason or "provider not enabled"),
+                latency_ms=None,
+                estimated_cost_usd=None,
+            )
+            records.append(pr)
+            continue
+
+        if cap.requires_external_network and policy.requires_confirmation and not payload.external_provider_confirmation:
+            pr = save_provider_run(
+                run_id=run_id,
+                provider_id=provider_id,
+                provider_role=role,
+                model=getattr(adapter, "model", None),
+                status="error",
+                output=None,
+                error=_format_run_error(
+                    "external_provider_blocked",
+                    f"confirmation required for sensitivity {run.sensitivity!r}",
+                ),
+                latency_ms=None,
+                estimated_cost_usd=None,
+            )
+            records.append(pr)
+            continue
+
+        try:
+            result = await adapter.send_prompt(prompt, role)
+        except Exception as exc:  # noqa: BLE001
+            pr = save_provider_run(
+                run_id=run_id,
+                provider_id=provider_id,
+                provider_role=role,
+                model=getattr(adapter, "model", None),
+                status="error",
+                output=None,
+                error=_format_run_error("provider_error", str(exc)),
                 latency_ms=None,
                 estimated_cost_usd=None,
             )
@@ -55,7 +118,7 @@ async def execute_fanout(run_id: str, payload: FanoutRequest) -> FanoutResponse:
             continue
 
         status = "error" if result.error else "success"
-        cap = adapter.capabilities
+        err_msg = _normalize_adapter_error(result.error) if result.error else None
         is_mock = cap.provider_type == "mock"
         est: float | None
         if status == "success":
@@ -70,7 +133,7 @@ async def execute_fanout(run_id: str, payload: FanoutRequest) -> FanoutResponse:
             model=getattr(adapter, "model", None),
             status=status,
             output=result.output if status == "success" else None,
-            error=result.error,
+            error=err_msg,
             latency_ms=result.latency_ms,
             estimated_cost_usd=est,
         )

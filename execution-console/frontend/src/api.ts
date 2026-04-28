@@ -7,6 +7,7 @@ import type {
   ImplementationTarget,
   ImplementationTaskResponse,
   ProviderCapability,
+  ProviderPolicyResponse,
   ProviderRole,
   ProviderRunRecord,
   ReframeResponse,
@@ -103,14 +104,29 @@ export function listProviders(): Promise<ProviderCapability[]> {
   return getJson<ProviderCapability[]>("/providers");
 }
 
+export function fetchProviderPolicy(
+  runId: string,
+  selectedProviders: string[],
+): Promise<ProviderPolicyResponse> {
+  return postJson<ProviderPolicyResponse>(`/runs/${runId}/provider-policy`, {
+    selected_providers: selectedProviders,
+  });
+}
+
 export function fanoutRun(
   runId: string,
   selectedProviders: string[],
   providerRoles: Record<string, ProviderRole>,
+  options?: {
+    external_provider_confirmation?: boolean;
+    confirmation_note?: string | null;
+  },
 ): Promise<FanoutResponse> {
   return postJson<FanoutResponse>(`/runs/${runId}/fanout`, {
     selected_providers: selectedProviders,
     provider_roles: providerRoles,
+    external_provider_confirmation: options?.external_provider_confirmation ?? false,
+    confirmation_note: options?.confirmation_note ?? undefined,
   });
 }
 

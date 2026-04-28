@@ -111,6 +111,23 @@ export type ProviderRole =
   | "implementer"
   | "alternative_perspective";
 
+export type WarningLevel = "none" | "info" | "caution" | "high";
+
+export interface ProviderPolicyDecision {
+  provider_id: string;
+  allowed: boolean;
+  requires_confirmation: boolean;
+  reason: string;
+  warning_level: WarningLevel;
+}
+
+export interface ProviderPolicyResponse {
+  run_id: string;
+  sensitivity: Sensitivity;
+  decisions: ProviderPolicyDecision[];
+  requires_any_confirmation: boolean;
+}
+
 export interface ProviderCapability {
   provider_id: string;
   display_name: string;

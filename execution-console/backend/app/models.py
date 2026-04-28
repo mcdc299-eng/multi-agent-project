@@ -45,6 +45,8 @@ ProviderRole = Literal[
     "alternative_perspective",
 ]
 
+WarningLevel = Literal["none", "info", "caution", "high"]
+
 
 class HealthResponse(BaseModel):
     status: str = "ok"
@@ -193,9 +195,30 @@ class ProviderRunRecord(BaseModel):
     created_at: datetime
 
 
+class ProviderPolicyDecision(BaseModel):
+    provider_id: str
+    allowed: bool
+    requires_confirmation: bool
+    reason: str
+    warning_level: WarningLevel
+
+
+class ProviderPolicyRequest(BaseModel):
+    selected_providers: list[str] = Field(min_length=1)
+
+
+class ProviderPolicyResponse(BaseModel):
+    run_id: str
+    sensitivity: Sensitivity
+    decisions: list[ProviderPolicyDecision]
+    requires_any_confirmation: bool
+
+
 class FanoutRequest(BaseModel):
     selected_providers: list[str] = Field(min_length=1)
     provider_roles: dict[str, ProviderRole] | None = None
+    external_provider_confirmation: bool = False
+    confirmation_note: str | None = Field(default=None, max_length=2000)
 
 
 class FanoutResponse(BaseModel):

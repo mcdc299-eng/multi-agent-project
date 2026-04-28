@@ -2,13 +2,14 @@
 
 This repository contains early slices of a **Multi-Agent Execution Console**.
 
-Implemented through **Slice 5**:
+Implemented through **Slice 6**:
 
 - Slices 1–4: prompt reframing, compression, SQLite persistence, artifacts, mock provider fanout, local synthesis, exports.
 - **Slice 5:** **opt-in** real providers using official SDKs only:
   - **OpenAI** — Responses API (`openai` package), provider id `openai_responses`
   - **Anthropic** — Messages API (`anthropic` package), provider id `anthropic_messages`
 - Real calls require `ENABLE_REAL_PROVIDERS=true` **and** API keys in server environment (see `execution-console/backend/.env.example`). **No keys are committed.** Keys are never sent to the frontend.
+- **Slice 6:** **Per-run sensitivity policy** and **explicit confirmation** (`external_provider_confirmation` on fanout, plus `POST /runs/{run_id}/provider-policy`) so work-related, private, and sensitive runs do not fan out to external-network providers unless the client confirms. Mock/local providers never require this confirmation. See `docs/SECURITY_NOTES.md` and `docs/PROVIDER_STRATEGY.md`.
 - **Mock providers** remain the default for tests and for `ENABLE_REAL_PROVIDERS=false`.
 
 Still excluded: Gemini, Perplexity, Grok, Copilot APIs, LibreChat/Open WebUI, browser automation, auth, and public exposure.
@@ -46,7 +47,7 @@ python scripts\verify_backend.py
 uvicorn app.main:app --reload
 ```
 
-`verify_backend.py` passes **without** API keys. An **optional** live-network smoke step runs only if restored environment has `ENABLE_REAL_PROVIDERS=true` and both keys; otherwise it prints `SKIP`.
+`verify_backend.py` passes **without** API keys (includes sensitive-run policy and blocked fanout checks with a faked OpenAI client). An **optional** live-network smoke step runs only if restored environment has `ENABLE_REAL_PROVIDERS=true` and both keys; otherwise it prints `SKIP`.
 
 ## Frontend Commands (PowerShell)
 
@@ -60,7 +61,8 @@ npm run dev
 
 - `GET /health`
 - `GET /providers` — mocks + real provider metadata (`configured`, `enabled`, `disabled_reason`; **no secrets**)
-- `POST /runs/{run_id}/fanout` — persists `provider_runs` (`status`: `success` or `error`)
+- `POST /runs/{run_id}/provider-policy` — policy preview for selected providers (no outbound calls; **no secrets**)
+- `POST /runs/{run_id}/fanout` — persists `provider_runs` (`status`: `success` or `error`; policy-blocked externals use `external_provider_blocked:` errors)
 - `POST /runs/{run_id}/synthesize`
 - Plus reframe, compress, implementation-task, artifacts, exports (see `execution-console/README.md`)
 

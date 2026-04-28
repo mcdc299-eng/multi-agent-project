@@ -4,6 +4,7 @@ import os
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 from fastapi.testclient import TestClient
 
@@ -229,6 +230,87 @@ def main() -> int:
                     and "provider_runs" in content
                     and len(content.get("provider_runs", [])) >= 3,
                     detail=f"status={json_export.status_code}, body={json_export.text}",
+                )
+
+                sens_create = client.post(
+                    "/runs",
+                    json={
+                        "raw_ask": "Verifier sensitive policy: external fanout must require explicit confirmation.",
+                        "run_type": "implementation",
+                        "sensitivity": "sensitive",
+                    },
+                )
+                sens_id = sens_create.json().get("id") if sens_create.status_code == 200 else ""
+                ok &= _check(
+                    "POST /runs (sensitive, for provider policy)",
+                    sens_create.status_code == 200 and bool(sens_id),
+                    detail=f"status={sens_create.status_code}, body={sens_create.text}",
+                )
+
+                sens_reframe = client.post(f"/runs/{sens_id}/reframe")
+                ok &= _check(
+                    "POST /runs/{sensitive}/reframe",
+                    sens_reframe.status_code == 200,
+                    detail=f"status={sens_reframe.status_code}, body={sens_reframe.text}",
+                )
+
+                policy = client.post(
+                    f"/runs/{sens_id}/provider-policy",
+                    json={"selected_providers": ["mock_architect", "openai_responses"]},
+                )
+                policy_body = policy.json() if policy.status_code == 200 else {}
+                dec_map = {d.get("provider_id"): d for d in policy_body.get("decisions", [])}
+                openai_pol = dec_map.get("openai_responses") or {}
+                mock_pol = dec_map.get("mock_architect") or {}
+                ok &= _check(
+                    "POST /runs/{id}/provider-policy (sensitive: external requires confirmation, high warning)",
+                    policy.status_code == 200
+                    and mock_pol.get("requires_confirmation") is False
+                    and openai_pol.get("requires_confirmation") is True
+                    and openai_pol.get("warning_level") == "high"
+                    and policy_body.get("requires_any_confirmation") is True,
+                    detail=f"status={policy.status_code}, body={policy.text}",
+                )
+
+                class _VerifyBlockedFakeResponses:
+                    def create(self, **kwargs):
+                        raise AssertionError("OpenAI must not be invoked when confirmation is missing")
+
+                class _VerifyBlockedFakeOpenAI:
+                    def __init__(self, **kwargs):
+                        _ = kwargs
+                        self.responses = _VerifyBlockedFakeResponses()
+
+                with mock.patch.dict(
+                    os.environ,
+                    {"ENABLE_REAL_PROVIDERS": "true", "OPENAI_API_KEY": "sk-verify-fake"},
+                    clear=False,
+                ):
+                    with mock.patch(
+                        "app.providers.openai_provider.openai.OpenAI",
+                        _VerifyBlockedFakeOpenAI,
+                    ):
+                        blocked_fan = client.post(
+                            f"/runs/{sens_id}/fanout",
+                            json={
+                                "selected_providers": ["openai_responses"],
+                                "provider_roles": {"openai_responses": "architect"},
+                                "external_provider_confirmation": False,
+                            },
+                        )
+                blocked_pr = (
+                    blocked_fan.json().get("provider_runs", [{}])[0]
+                    if blocked_fan.status_code == 200
+                    else {}
+                )
+                blocked_err = blocked_pr.get("error") or ""
+                ok &= _check(
+                    "POST /runs/{sensitive}/fanout blocks external without confirmation",
+                    blocked_fan.status_code == 200
+                    and blocked_pr.get("status") == "error"
+                    and "external_provider_blocked:" in blocked_err
+                    and "sensitive" in blocked_err,
+                    detail=f"status={blocked_fan.status_code}, body={blocked_fan.text}",
                 )
 
                 compress = client.post(f"/runs/{run_id}/compress")

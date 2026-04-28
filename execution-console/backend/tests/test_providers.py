@@ -72,6 +72,8 @@ def test_fanout_invalid_provider_returns_400(client: TestClient) -> None:
         json={"selected_providers": ["not_a_real_provider"]},
     )
     assert fan.status_code == 400
+    detail = fan.json().get("detail", "")
+    assert "unknown_provider:" in detail
 
 
 def test_fanout_one_provider_error_continues(client: TestClient) -> None:
@@ -111,6 +113,7 @@ def test_fanout_disabled_real_provider_records_error(client: TestClient) -> None
     assert pr["provider_id"] == "openai_responses"
     assert pr["status"] == "error"
     assert pr["error"]
+    assert str(pr["error"]).startswith("provider_disabled:")
 
 
 def test_synthesize_creates_response_and_artifact(client: TestClient) -> None:

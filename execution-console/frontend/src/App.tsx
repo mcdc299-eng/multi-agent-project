@@ -5,6 +5,7 @@ import {
   createRun,
   exportRunJson,
   exportRunMarkdown,
+  fetchProviderPolicy,
   fanoutRun,
   generatePersistedImplementationTask,
   listArtifacts,
@@ -26,6 +27,7 @@ import type {
   ImplementationTarget,
   ImplementationTaskResponse,
   ProviderCapability,
+  ProviderPolicyResponse,
   ProviderRole,
   ProviderRunRecord,
   ReframeResponse,
@@ -78,6 +80,8 @@ export default function App() {
   ]);
   const [providerRuns, setProviderRuns] = useState<ProviderRunRecord[]>([]);
   const [synthesis, setSynthesis] = useState<SynthesisResponse | null>(null);
+  const [providerPolicy, setProviderPolicy] = useState<ProviderPolicyResponse | null>(null);
+  const [externalProviderConfirm, setExternalProviderConfirm] = useState(false);
 
   useEffect(() => {
     void (async () => {
@@ -89,6 +93,33 @@ export default function App() {
       }
     })();
   }, []);
+
+  useEffect(() => {
+    setExternalProviderConfirm(false);
+  }, [selectedProviderIds]);
+
+  useEffect(() => {
+    if (!currentRunId || selectedProviderIds.length === 0) {
+      setProviderPolicy(null);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const pol = await fetchProviderPolicy(currentRunId, selectedProviderIds);
+        if (!cancelled) {
+          setProviderPolicy(pol);
+        }
+      } catch {
+        if (!cancelled) {
+          setProviderPolicy(null);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentRunId, selectedProviderIds]);
 
   const refreshRuns = async () => {
     const runList = await listRuns();
@@ -124,6 +155,8 @@ export default function App() {
       setSynthesis(null);
       setExportMarkdownText("");
       setExportJsonText("");
+      setProviderPolicy(null);
+      setExternalProviderConfirm(false);
       setSelectedProviderIds((sel) => {
         if (providers.length === 0) {
           return sel;
@@ -204,6 +237,17 @@ export default function App() {
       setError("Select at least one mock provider.");
       return;
     }
+    const needsExternalConfirm =
+      Boolean(providerPolicy?.requires_any_confirmation) &&
+      selectedProviderIds.some(
+        (id) => providers.find((p) => p.provider_id === id)?.requires_external_network,
+      );
+    if (needsExternalConfirm && !externalProviderConfirm) {
+      setError(
+        "This run requires explicit confirmation before sending content to external AI providers. Check the box below.",
+      );
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -213,7 +257,9 @@ export default function App() {
           return [id, role];
         }),
       ) as Record<string, ProviderRole>;
-      await fanoutRun(currentRunId, selectedProviderIds, roles);
+      await fanoutRun(currentRunId, selectedProviderIds, roles, {
+        external_provider_confirmation: externalProviderConfirm,
+      });
       const pr = await listProviderRuns(currentRunId);
       setProviderRuns(pr);
       const artifactList = await listArtifacts(currentRunId);
@@ -293,10 +339,11 @@ export default function App() {
 
   return (
     <main style={{ maxWidth: 980, margin: "0 auto", padding: 16, fontFamily: "Arial, sans-serif" }}>
-      <h1>Multi-Agent Execution Console (Slice 5)</h1>
+      <h1>Multi-Agent Execution Console (Slice 6)</h1>
       <p>
         Mock fanout works offline. OpenAI and Anthropic are opt-in via server <code>.env</code> only; API keys
-        never leave the backend.
+        never leave the backend. Work-related, private, and sensitive runs require an explicit confirmation
+        checkbox before external providers receive the prompt.
       </p>
 
       <section style={cardStyle}>
@@ -347,6 +394,41 @@ export default function App() {
           Select providers, then run fanout (uses reframed prompt when available). Disabled providers are shown
           but cannot be selected until enabled on the server.
         </p>
+        {providerPolicy && providerPolicy.requires_any_confirmation ? (
+          <div
+            style={{
+              border: "1px solid #c9a227",
+              background: "#fffbeb",
+              borderRadius: 6,
+              padding: 10,
+              marginBottom: 8,
+            }}
+          >
+            <strong>External provider warning</strong>
+            <p style={{ margin: "8px 0 0", fontSize: 14 }}>
+              This run’s sensitivity (<code>{providerPolicy.sensitivity}</code>) requires explicit confirmation
+              before content is sent to external-network providers. Review each decision below.
+            </p>
+            <ul style={{ fontSize: 13, margin: "8px 0 0", paddingLeft: 20 }}>
+              {providerPolicy.decisions
+                .filter((d) => d.requires_confirmation)
+                .map((d) => (
+                  <li key={d.provider_id}>
+                    <code>{d.provider_id}</code> — {d.reason} (warning: {d.warning_level})
+                  </li>
+                ))}
+            </ul>
+            <label style={{ display: "flex", alignItems: "flex-start", gap: 8, marginTop: 10, fontSize: 14 }}>
+              <input
+                type="checkbox"
+                checked={externalProviderConfirm}
+                onChange={(e) => setExternalProviderConfirm(e.target.checked)}
+                disabled={loading}
+              />
+              <span>I understand this will send this run content to selected external AI providers.</span>
+            </label>
+          </div>
+        ) : null}
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           {providers.map((p) => (
             <div

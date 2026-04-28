@@ -16,7 +16,7 @@ def reframe_prompt(payload: ReframeRequest) -> ReframeResponse:
 
     if requires_external_confirmation(payload.sensitivity):
         constraints.append(
-            "If external provider fanout is introduced later, require explicit user confirmation first."
+            "External AI provider fanout requires explicit confirmation on the server and in the UI for this sensitivity."
         )
 
     evaluation_criteria = [

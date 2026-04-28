@@ -1,10 +1,12 @@
 # Execution Console
 
-## Slice 5
+## Slice 6
 
-- **Mocks:** always available (`mock_architect`, `mock_critic`, `mock_implementer`, `mock_faulty`); deterministic, no network.
+- **Mocks:** always available (`mock_architect`, `mock_critic`, `mock_implementer`, `mock_faulty`); deterministic, no network. They **never** require external-provider confirmation.
 - **Real providers (opt-in):** `openai_responses` (OpenAI Responses API), `anthropic_messages` (Anthropic Messages API), official Python SDKs only.
-- **Gating:** `ENABLE_REAL_PROVIDERS=true` **and** the matching API key must be set on the **server**. Otherwise adapters return a disabled error and **no outbound call** is made.
+- **Global gating:** `ENABLE_REAL_PROVIDERS=true` **and** the matching API key must be set on the **server**. Otherwise adapters record `provider_disabled:` and **no outbound call** is made.
+- **Sensitivity policy (external providers only):** for runs with sensitivity `work-related`, `private`, or `sensitive`, fanout to providers with `requires_external_network=true` requires `external_provider_confirmation: true` on the fanout request (the UI provides a checkbox). `shareable` and `project-related` allow external fanout without that flag. Blocked attempts persist `external_provider_blocked:` on the provider run.
+- **Policy preview:** `POST /runs/{run_id}/provider-policy` with `{ "selected_providers": [...] }` returns per-provider decisions and warning levels (no outbound calls).
 - **Secrets:** use `backend/.env` from `.env.example`; never commit `.env`. The frontend never receives API keys.
 
 ## Database
@@ -59,6 +61,14 @@ Invoke-RestMethod -Method GET -Uri "http://127.0.0.1:8000/providers"
 
 Response entries include `configured`, `enabled`, and `disabled_reason` (no key material).
 
+### Provider policy (preview)
+
+```powershell
+$runId = "YOUR_RUN_ID"
+$body = @{ selected_providers = @("mock_architect", "openai_responses") } | ConvertTo-Json
+Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8000/runs/$runId/provider-policy" -ContentType "application/json" -Body $body
+```
+
 ### Fanout (mock example)
 
 ```powershell
@@ -77,7 +87,12 @@ Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8000/runs/$runId/fanout" -
 
 ### Fanout (real providers — only when enabled on server)
 
-Use `openai_responses` and/or `anthropic_messages` in `selected_providers` with appropriate `provider_roles`. If the provider is disabled, the run row will have `status: "error"` and an explanatory message, without failing the whole fanout.
+Use `openai_responses` and/or `anthropic_messages` in `selected_providers` with appropriate `provider_roles`. If the provider is disabled, the run row will have `status: "error"` and a `provider_disabled:` message, without failing the whole fanout. For restricted sensitivities, add `external_provider_confirmation = $true` when you intend to send the prompt externally.
+
+### Testing policy behavior
+
+- Run `pytest` (uses fakes; **no** real network).
+- Run `python scripts\verify_backend.py` without API keys; it creates a **sensitive** run, checks `/provider-policy`, and asserts fanout without confirmation does not call OpenAI (patched client).
 
 ### Synthesis
 

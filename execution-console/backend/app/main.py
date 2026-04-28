@@ -17,6 +17,8 @@ from app.models import (
     ImplementationTaskRequest,
     ImplementationTaskResponse,
     ProviderCapability,
+    ProviderPolicyRequest,
+    ProviderPolicyResponse,
     ProviderRunRecord,
     SaveImplementationTaskRequest,
     RunRecord,
@@ -44,6 +46,7 @@ from app.services.run_store import (
     update_run_compression,
     update_run_reframe,
 )
+from app.services.provider_policy import evaluate_provider_policy
 from app.services.synthesis_service import execute_synthesis
 
 
@@ -140,6 +143,12 @@ def runs_implementation_task(
         content_markdown=result.implementation_prompt,
     )
     return result
+
+
+@app.post("/runs/{run_id}/provider-policy", response_model=ProviderPolicyResponse)
+def runs_provider_policy(run_id: str, payload: ProviderPolicyRequest) -> ProviderPolicyResponse:
+    run = get_run(run_id)
+    return evaluate_provider_policy(run, payload.selected_providers)
 
 
 @app.post("/runs/{run_id}/fanout", response_model=FanoutResponse)
