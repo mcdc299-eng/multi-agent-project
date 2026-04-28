@@ -133,6 +133,13 @@ export type ProviderRole =
 
 export type WarningLevel = "none" | "info" | "caution" | "high";
 
+/** Chat UX mode; mapped to backend run types and whether synthesis runs after fanout. */
+export type ChatMode =
+  | "ask_individually"
+  | "confer_and_recommend"
+  | "debate_options"
+  | "solve_together";
+
 export interface ProviderPolicyDecision {
   provider_id: string;
   allowed: boolean;

@@ -2,6 +2,8 @@
 
 Date: 2026-04-27
 
+> **Product direction (post-audit):** the **primary** experience is **Multi-Agent Chat** (multi-provider replies + optional **joint recommendation** / confer). Run completion, implementation-task generation, and exports are **advanced** utilities; see `docs/PRODUCT_SPEC.md` and `docs/MVP_SCOPE.md`.
+
 > Note: this audit captured status before Slice 10 auth gate. See `docs/AUTH_SETUP.md` for the current single-user authentication controls.
 
 ## Current implementation summary
@@ -19,14 +21,18 @@ Slices 1-8 are implemented and coherent:
 
 ## End-to-end workflow
 
-Current intended workflow is functional and visible in API + UI:
+**Chat-first (primary UI):** send message → create run → internal reframe → provider fanout → optional **joint recommendation** (synthesize). Recent chats = run list.
+
+**Advanced (still in API + UI):** compression, implementation task, run review/complete, exports—unchanged endpoints, collapsed under **Advanced** in the frontend.
+
+Legacy numbered workflow (still valid at the API level):
 
 1. Create run (`POST /runs`) with run type + sensitivity.
 2. Reframe (`POST /runs/{id}/reframe`).
 3. Select providers in UI.
 4. Policy check (`POST /runs/{id}/provider-policy`), including confirmation requirements.
 5. Fanout (`POST /runs/{id}/fanout`) with mock providers by default.
-6. Synthesize (`POST /runs/{id}/synthesize`).
+6. Synthesize (`POST /runs/{id}/synthesize`) — **joint recommendation** in the chat UI.
 7. Compress (`POST /runs/{id}/compress`).
 8. Generate implementation task (`POST /runs/{id}/implementation-task`).
 9. Review (`GET /runs/{id}/review`) for recommended completion + missing items.

@@ -1,32 +1,50 @@
-# Product Spec - Multi-Agent Execution Console
+# Product Spec — Multi-Agent Chat
 
 ## Purpose
 
-Build an execution-oriented AI console that turns rough asks into high-quality prompts, runs structured AI workflows, and produces implementation-ready handoff outputs.
+Build a **local-first Multi-Agent Chat**: one place to talk to several AI agents/providers, see their individual replies side by side, optionally have them **confer**, and get a **joint recommendation**—without turning that into the main product story for day-to-day use.
 
-## Non-Negotiable Principles
+## Primary experience (MVP)
 
-1. The system is not a generic multi-chat wrapper.
-2. Every run must compress uncertainty into one of: decision, implementation task, experiment, artifact, behavior change, or deliberate defer-with-reason.
-3. Prompt quality is part of the product, not an optional feature.
-4. More model outputs are only useful if the system compares, critiques, and synthesizes them.
-5. Disagreement between models must be surfaced, not hidden.
-6. Every implementation task must include scope, acceptance criteria, verifier commands, and stop conditions.
-7. The system must distinguish chat providers, research providers, implementation targets, and local/private models.
-8. Phone access must support quick capture, not only desktop-style interaction.
-9. Sensitive content must be classified before being sent to external providers.
-10. The MVP succeeds only if it helps complete a real implementation task faster than the current workflow.
+1. The user sends **one chat message**.
+2. The user selects **which agents** (providers) respond.
+3. Selected agents answer **in one thread**.
+4. The user can ask the system to **confer** (merge successful replies into a **joint recommendation**).
+5. **Conversation history** is persisted as **runs** (each message flow is a run; history is the list of runs).
 
-## Run completion (Slice 8)
+**MVP success** means a user can chat with multiple agents and receive a **joint recommendation** when they want it, with **sensitivity-aware** rules for external providers.
+
+## Secondary experience (advanced)
+
+The codebase also includes **execution-oriented utilities** (compression, implementation-task handoff, formal **run completion** with **decision records**, Markdown/JSON **exports**). These remain **available in the UI under Advanced** and via the same API—they are **not** the primary product narrative.
+
+## Non-negotiable principles
+
+1. **Multi-agent clarity:** Individual agent outputs stay visible; merging must not hide disagreement.
+2. **Safety before external calls:** Sensitive runs require explicit confirmation before content goes to external-network providers; mocks/local providers stay exempt from that gate.
+3. **Honest labeling:** The merged view is a **joint recommendation** (confer), not a substitute for reading individual agent replies when stakes are high.
+4. **Local/private first:** Phone and LAN access are supported; **no** assumption of public hosting.
+5. **No secrets in the browser:** API keys stay on the server only.
+6. **Disagreement surfaced:** Joint recommendation includes **important disagreements** and **missing assumptions** where the backend provides them.
+
+## Run model (unchanged technically)
+
+- Each **run** stores `raw_ask`, optional `reframed_prompt`, **provider runs**, optional **synthesis** artifact, **artifacts**, and **completion** metadata.
+- **Run completion (decision records)** remains an **advanced** closure step for operators who want an explicit record—not required for casual chat.
+
+## Run completion (advanced)
 
 - Each run has **`completion_status`**: `open`, `completed`, or `deferred`.
-- Operators close the loop with **`POST /runs/{id}/complete`**, choosing one **`compressed_output_type`**: `decision`, `implementation_task`, `experiment`, `artifact`, `behavior_change`, or `defer_with_reason`.
-- **`defer_with_reason`** sets **`deferred`** explicitly; other types set **`completed`**.
-- **`GET /runs/{id}/review`** summarizes what is missing and recommends a completion type without calling providers.
+- Operators may close the loop with **`POST /runs/{id}/complete`** and a **decision record**.
+- **`GET /runs/{id}/review`** supports that advanced workflow without calling providers.
 
-## Initial Product Outcome
+## Initial technical outcome
 
-This first slice establishes documentation and a minimal backend that can:
+The backend continues to support:
 
-- reframe rough asks into structured execution prompts
-- generate implementation handoff prompts for coding tools
+- Reframing (used internally on send; editable under Advanced)
+- Multi-provider fanout
+- **Joint recommendation** via synthesis
+- Persistence, auth, exports, and policy preview
+
+The **frontend** presents the above as **chat first**, **advanced second**.

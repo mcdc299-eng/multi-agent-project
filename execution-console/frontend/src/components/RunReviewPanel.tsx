@@ -96,8 +96,8 @@ export function RunReviewPanel({ runId, onError, onAfterComplete }: RunReviewPan
   if (!runId) {
     return (
       <section className="ec-card">
-        <h2>Step 6: Review + Complete</h2>
-        <p>Create a run to review and complete it with a decision record.</p>
+        <h2>Run completion (advanced)</h2>
+        <p>Create a chat run to record a formal decision or deferral.</p>
       </section>
     );
   }
@@ -107,7 +107,7 @@ export function RunReviewPanel({ runId, onError, onAfterComplete }: RunReviewPan
 
   return (
     <section className="ec-card">
-      <h2>Step 6: Review + Complete</h2>
+      <h2>Run completion (advanced)</h2>
       {review ? (
         <div style={{ fontSize: 14, marginBottom: 12 }}>
           <p>

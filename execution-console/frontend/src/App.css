@@ -416,6 +416,89 @@ body {
   border-radius: 10px;
 }
 
+.ec-grow {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.ec-subheading {
+  margin: 16px 0 8px;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #1e293b;
+}
+
+.ec-chat-textarea {
+  min-height: 100px;
+}
+
+.ec-chat-bubble {
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  border: 1px solid #dbe5f3;
+}
+
+.ec-chat-bubble-user {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.ec-chat-bubble-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #3b82f6;
+  margin-bottom: 6px;
+}
+
+.ec-chat-bubble-body {
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: #0f172a;
+}
+
+.ec-joint-panel {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.ec-advanced summary.ec-advanced-summary,
+.ec-advanced .ec-advanced-summary {
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 1.05rem;
+  padding: 4px 0;
+}
+
+.ec-advanced[open] .ec-advanced-summary {
+  margin-bottom: 8px;
+}
+
+.ec-provider-list-chat {
+  margin-top: 8px;
+}
+
+.ec-provider-role-details {
+  margin-top: 8px;
+  font-size: 13px;
+  color: #64748b;
+}
+
+.ec-provider-role-details summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: #475569;
+}
+
+.ec-run-preview {
+  font-weight: 600;
+  color: #0f172a;
+  text-align: left;
+}
+
 @media (max-width: 620px) {
   .ec-app {
     padding: 12px;

@@ -1,8 +1,8 @@
 # Multi-Agent Project
 
-This repository contains early slices of a **Multi-Agent Execution Console**.
+This repository delivers a **Multi-Agent Chat** experience: one UI to message several AI agents, read their individual replies, optionally **confer** for a **joint recommendation**, and keep **chat history** (persisted as runs). The same codebase still includes **advanced execution utilities** (compression, implementation handoff, decision records, exports)—see `docs/PRODUCT_SPEC.md`.
 
-Implemented through **Slice 11**:
+Implemented through **Slice 11** (stack) plus ongoing UX direction above:
 
 - Slices 1–4: prompt reframing, compression, SQLite persistence, artifacts, mock provider fanout, local synthesis, exports.
 - **Slice 5:** **opt-in** real providers using official SDKs only:
@@ -80,7 +80,7 @@ Optional helpers: `execution-console\scripts\run_backend_lan.ps1` and `run_front
 - `POST /runs/{run_id}/decision-records` / `GET .../decision-records` — decision record CRUD (persisted)
 - `POST /runs/{run_id}/complete` — complete or defer run + decision artifact
 - `POST /runs/{run_id}/fanout` — persists `provider_runs` (`status`: `success` or `error`; policy-blocked externals use `external_provider_blocked:` errors)
-- `POST /runs/{run_id}/synthesize`
+- `POST /runs/{run_id}/synthesize` — **joint recommendation** (agents confer) in the chat UI
 - Plus reframe, compress, implementation-task, artifacts, exports (see `execution-console/README.md`)
 
 See `execution-console/README.md` for PowerShell examples and `docs/SECURITY_NOTES.md` for key handling.

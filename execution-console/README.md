@@ -1,5 +1,7 @@
 # Execution Console
 
+**Product framing:** the **primary** frontend is **Multi-Agent Chat** (message → multi-provider replies → optional **joint recommendation**). Compression, implementation-task generation, run completion/decision records, and exports remain available under **Advanced** in the UI; backend endpoints are unchanged.
+
 ## Slice 11
 
 - **Mocks:** always available (`mock_architect`, `mock_critic`, `mock_implementer`, `mock_faulty`); deterministic, no network. They **never** require external-provider confirmation.
@@ -14,6 +16,7 @@
 - **Single-user auth gate (Slice 10):** optional login protection for private VPS/public-domain testing. Endpoints: `GET /auth/status`, `POST /auth/login`, `POST /auth/logout`. When enabled, all endpoints except `/health` and `/auth/*` require authentication.
 - **Slice 11 deployment readiness (no deploy):** adds VPS/Coolify deployment checklist, production env template, reverse-proxy assumptions, Docker/compose examples, SQLite backup guidance, and deployment risk audit docs.
 - **Slice 11 UI polish:** desktop/mobile frontend layout refreshed with clearer workflow steps, improved provider/run cards, stronger status/warning visuals, and consistent controls. No backend behavior, provider policy, or security model changes.
+- **Chat-first recenter:** main UX is **Multi-Agent Chat**; execution/decision/export tools are **Advanced** only (see root `README.md` and `docs/PRODUCT_SPEC.md`).
 - **Ops preflight endpoint:** `GET /ops/preflight` reports quick readiness checks for VPS trial (auth/cookie/CORS posture) without making external calls.
 
 ## Database
