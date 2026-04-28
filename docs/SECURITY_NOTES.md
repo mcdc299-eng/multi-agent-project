@@ -46,7 +46,7 @@ Classify requests appropriately before enabling real providers locally.
 - **CORS:** defaults allow only `http://127.0.0.1:5173` and `http://localhost:5173`. For phone dev, set **`EXECUTION_CONSOLE_CORS_ORIGINS`** explicitly to those browser origins (comma-separated). **Do not** set `*` unless you fully understand the risk; defaults never use a wildcard.
 - **Binding:** `uvicorn ... --host 0.0.0.0` listens on all interfaces—convenient for Tailscale/LAN and dangerous if the host is reachable from untrusted networks. **Do not** port-forward to the public internet.
 - **Frontend:** `VITE_EXECUTION_CONSOLE_API_BASE_URL` points the browser at the API; it must not contain API keys (and does not).
-- **Auth:** not implemented. Treat every deployment without auth as **confidential** and **network-bound**.
+- **Auth:** single-user gate exists (Slice 10) but is not enterprise identity. Treat deployments as constrained MVP environments with explicit risk acceptance.
 
 ## Slice 10: Single-user authentication gate
 

@@ -12,6 +12,7 @@
 - **Run completion (Slice 8):** `GET /runs/{id}/review` returns `recommended_completion_type`, `missing_items`, and `completion_status`. `POST /runs/{id}/complete` with a **decision record** sets `completion_status` to **`completed`**, or **`deferred`** when `compressed_output_type` is **`defer_with_reason`**, writes a row to **`decision_records`**, and creates a **`decision_record`** artifact. Markdown/JSON exports include **Decision Records** and **Completion**.
 - **Completion is terminal in MVP:** once a run is `completed` or `deferred`, `POST /runs/{id}/complete` returns **409 Conflict** and does not create another decision record/artifact. A future slice may add explicit reopen/revision flows.
 - **Single-user auth gate (Slice 10):** optional login protection for private VPS/public-domain testing. Endpoints: `GET /auth/status`, `POST /auth/login`, `POST /auth/logout`. When enabled, all endpoints except `/health` and `/auth/*` require authentication.
+- **Slice 11 deployment readiness (no deploy):** adds VPS/Coolify deployment checklist, production env template, reverse-proxy assumptions, Docker/compose examples, SQLite backup guidance, and deployment risk audit docs.
 
 ## Database
 
@@ -115,6 +116,13 @@ Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8000/auth/logout" -Content
 ```
 
 See also `..\docs\AUTH_SETUP.md` for full auth setup.
+
+Deployment readiness docs:
+
+- `..\docs\DEPLOYMENT_CHECKLIST.md`
+- `..\docs\DEPLOYMENT_RISK_AUDIT.md`
+- `backend\.env.production.example`
+- `..\execution-console\docker-compose.vps.example.yml`
 
 ### Providers
 

@@ -86,3 +86,4 @@ See `execution-console/README.md` for PowerShell examples and `docs/SECURITY_NOT
 
 Read the current audit: `docs/MVP_READINESS_AUDIT.md`.
 Auth setup reference: `docs/AUTH_SETUP.md`.
+Deployment readiness references: `docs/DEPLOYMENT_CHECKLIST.md`, `docs/DEPLOYMENT_RISK_AUDIT.md`.
