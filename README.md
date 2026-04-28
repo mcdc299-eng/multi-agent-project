@@ -82,3 +82,5 @@ Optional helpers: `execution-console\scripts\run_backend_lan.ps1` and `run_front
 - Plus reframe, compress, implementation-task, artifacts, exports (see `execution-console/README.md`)
 
 See `execution-console/README.md` for PowerShell examples and `docs/SECURITY_NOTES.md` for key handling.
+
+Read the current audit: `docs/MVP_READINESS_AUDIT.md`.
