@@ -1,4 +1,5 @@
 import type { ImplementationTaskResponse, ImplementationTarget } from "../types";
+import { CopyButton } from "./CopyButton";
 
 interface ImplementationHandoffPanelProps {
   target: ImplementationTarget;
@@ -13,19 +14,12 @@ export function ImplementationHandoffPanel({
   onTargetChange,
   task,
 }: ImplementationHandoffPanelProps) {
-  const copyPrompt = async () => {
-    if (!task) {
-      return;
-    }
-    await navigator.clipboard.writeText(task.implementation_prompt);
-  };
-
   return (
     <div>
-      <label>
-        Implementation Target
+      <label className="ec-input-wrap">
+        <span className="ec-label">Implementation Target</span>
         <select
-          style={{ marginLeft: 8 }}
+          className="ec-select"
           value={target}
           onChange={(event) => onTargetChange(event.target.value as ImplementationTarget)}
         >
@@ -37,14 +31,18 @@ export function ImplementationHandoffPanel({
         </select>
       </label>
       {task ? (
-        <div style={{ marginTop: 12 }}>
-          <button type="button" onClick={copyPrompt}>
-            Copy Prompt
-          </button>
-          <pre style={{ whiteSpace: "pre-wrap" }}>{task.implementation_prompt}</pre>
+        <div className="ec-stack" style={{ marginTop: 12 }}>
+          <CopyButton
+            label="prompt"
+            text={task.implementation_prompt}
+            onError={(_message) => {
+              // no-op, parent handles copy errors in main UI; keep local fallback quiet
+            }}
+          />
+          <pre className="ec-pre">{task.implementation_prompt}</pre>
         </div>
       ) : (
-        <p>Implementation prompt will appear here.</p>
+        <p className="ec-muted">Implementation prompt will appear here.</p>
       )}
     </div>
   );

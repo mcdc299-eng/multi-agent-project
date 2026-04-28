@@ -13,6 +13,7 @@
 - **Completion is terminal in MVP:** once a run is `completed` or `deferred`, `POST /runs/{id}/complete` returns **409 Conflict** and does not create another decision record/artifact. A future slice may add explicit reopen/revision flows.
 - **Single-user auth gate (Slice 10):** optional login protection for private VPS/public-domain testing. Endpoints: `GET /auth/status`, `POST /auth/login`, `POST /auth/logout`. When enabled, all endpoints except `/health` and `/auth/*` require authentication.
 - **Slice 11 deployment readiness (no deploy):** adds VPS/Coolify deployment checklist, production env template, reverse-proxy assumptions, Docker/compose examples, SQLite backup guidance, and deployment risk audit docs.
+- **Slice 11 UI polish:** desktop/mobile frontend layout refreshed with clearer workflow steps, improved provider/run cards, stronger status/warning visuals, and consistent controls. No backend behavior, provider policy, or security model changes.
 - **Ops preflight endpoint:** `GET /ops/preflight` reports quick readiness checks for VPS trial (auth/cookie/CORS posture) without making external calls.
 
 ## Database

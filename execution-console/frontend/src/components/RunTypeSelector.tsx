@@ -15,10 +15,10 @@ const runTypes: RunType[] = [
 
 export function RunTypeSelector({ value, onChange }: RunTypeSelectorProps) {
   return (
-    <label>
-      Run Type
+    <label className="ec-input-wrap">
+      <span className="ec-label">Run Type</span>
       <select
-        style={{ marginLeft: 8 }}
+        className="ec-select"
         value={value}
         onChange={(event) => onChange(event.target.value as RunType)}
       >

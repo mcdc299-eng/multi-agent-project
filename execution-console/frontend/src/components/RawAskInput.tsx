@@ -5,9 +5,9 @@ interface RawAskInputProps {
 
 export function RawAskInput({ value, onChange }: RawAskInputProps) {
   return (
-    <div>
-      <label>
-        Raw Ask
+    <div className="ec-stack">
+      <label className="ec-input-wrap">
+        <span className="ec-label">Raw Ask</span>
         <textarea
           className="ec-textarea"
           value={value}
@@ -15,6 +15,9 @@ export function RawAskInput({ value, onChange }: RawAskInputProps) {
           placeholder="Describe what you need done..."
         />
       </label>
+      <p className="ec-help">
+        Tip: include constraints, desired outcome, and what \"done\" looks like.
+      </p>
     </div>
   );
 }

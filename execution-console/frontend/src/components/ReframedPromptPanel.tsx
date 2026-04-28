@@ -12,16 +12,16 @@ export function ReframedPromptPanel({
   onPromptChange,
 }: ReframedPromptPanelProps) {
   if (!reframe) {
-    return <p>Reframed prompt will appear here.</p>;
+    return <p className="ec-muted">Reframed prompt will appear here.</p>;
   }
 
   return (
-    <div>
+    <div className="ec-stack">
       <p>
         <strong>Desired Outcome:</strong> {reframe.desired_outcome}
       </p>
-      <label>
-        Reframed Prompt (editable)
+      <label className="ec-input-wrap">
+        <span className="ec-label">Reframed Prompt (editable)</span>
         <textarea
           className="ec-textarea"
           style={{ minHeight: 150 }}

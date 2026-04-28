@@ -6,11 +6,11 @@ interface CompressionPanelProps {
 
 export function CompressionPanel({ result }: CompressionPanelProps) {
   if (!result) {
-    return <p>Compression result will appear here.</p>;
+    return <p className="ec-muted">Compression result will appear here.</p>;
   }
 
   return (
-    <div>
+    <div className="ec-stack">
       <p>
         <strong>Compressed Output Type:</strong> {result.compressed_output_type}
       </p>

@@ -15,10 +15,10 @@ const levels: Sensitivity[] = [
 
 export function SensitivitySelector({ value, onChange }: SensitivitySelectorProps) {
   return (
-    <label>
-      Sensitivity
+    <label className="ec-input-wrap">
+      <span className="ec-label">Sensitivity</span>
       <select
-        style={{ marginLeft: 8 }}
+        className="ec-select"
         value={value}
         onChange={(event) => onChange(event.target.value as Sensitivity)}
       >

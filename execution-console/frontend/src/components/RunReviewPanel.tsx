@@ -96,7 +96,7 @@ export function RunReviewPanel({ runId, onError, onAfterComplete }: RunReviewPan
   if (!runId) {
     return (
       <section className="ec-card">
-        <h2>Run review / complete</h2>
+        <h2>Step 6: Review + Complete</h2>
         <p>Create a run to review and complete it with a decision record.</p>
       </section>
     );
@@ -107,7 +107,7 @@ export function RunReviewPanel({ runId, onError, onAfterComplete }: RunReviewPan
 
   return (
     <section className="ec-card">
-      <h2>Run review / complete</h2>
+      <h2>Step 6: Review + Complete</h2>
       {review ? (
         <div style={{ fontSize: 14, marginBottom: 12 }}>
           <p>
@@ -142,8 +142,7 @@ export function RunReviewPanel({ runId, onError, onAfterComplete }: RunReviewPan
         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <span>Compressed output type</span>
           <select
-            className="ec-btn"
-            style={{ width: "100%", textAlign: "left" }}
+            className="ec-select"
             value={compressedType}
             onChange={(e) => setCompressedType(e.target.value as CompressedOutputType)}
             disabled={busy}
