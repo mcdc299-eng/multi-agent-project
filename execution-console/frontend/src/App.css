@@ -44,6 +44,10 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+#root {
+  min-height: 100vh;
+}
+
 .ec-sr-only {
   position: absolute;
   width: 1px;
@@ -348,11 +352,12 @@ body {
 }
 
 .ec-conversation-scroll {
-  flex: 1;
+  flex: 1 1 auto;
   overflow-y: auto;
   overflow-x: hidden;
   padding: 28px 20px 32px;
   -webkit-overflow-scrolling: touch;
+  min-height: 12rem;
 }
 
 .ec-empty-state {

@@ -467,11 +467,13 @@ export default function App() {
       setExportMarkdownText("");
       setExportJsonText("");
       setArtifacts([]);
+      /* Keep the main column visible: run may not be in `runs` until refresh; thread fetch can fail briefly. */
+      setConversationThread([{ run, provider_runs: [] }]);
       try {
         const threadFresh = await getConversationThread(run.id);
         setConversationThread(threadFresh.turns);
       } catch {
-        /* thread loads after fanout */
+        /* keep optimistic single-turn thread */
       }
 
       const reframed = await reframeRun(run.id);
@@ -1090,6 +1092,11 @@ export default function App() {
               </div>
             ) : (
               <div className="ec-conversation-col">
+                {displayTurns.length === 0 ? (
+                  <p className="ec-muted ec-conversation-wait" role="status">
+                    Loading conversation…
+                  </p>
+                ) : null}
                 {displayTurns.map((bundle, turnIdx) => {
                   const isLastTurn = turnIdx === displayTurns.length - 1;
                   const prs = bundle.provider_runs;
