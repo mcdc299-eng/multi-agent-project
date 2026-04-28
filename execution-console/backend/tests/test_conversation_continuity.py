@@ -79,8 +79,8 @@ def test_build_conversation_context_excludes_reframed_block(client: TestClient) 
     client.post(
         f"/runs/{p['id']}/fanout",
         json={
-            "selected_providers": ["mock_generalist"],
-            "provider_roles": {"mock_generalist": "researcher"},
+            "selected_providers": ["mock_chatgpt"],
+            "provider_roles": {"mock_chatgpt": "researcher"},
         },
     )
     c = client.post(
@@ -134,8 +134,8 @@ def test_follow_up_mock_output_reflects_travel_and_coding(client: TestClient) ->
     fan = client.post(
         f"/runs/{c['id']}/fanout",
         json={
-            "selected_providers": ["mock_generalist"],
-            "provider_roles": {"mock_generalist": "researcher"},
+            "selected_providers": ["mock_chatgpt"],
+            "provider_roles": {"mock_chatgpt": "researcher"},
         },
     )
     assert fan.status_code == 200
@@ -159,11 +159,11 @@ def test_follow_up_laptop_thread_all_mocks_and_synthesis_grounded(client: TestCl
     client.post(
         f"/runs/{p['id']}/fanout",
         json={
-            "selected_providers": ["mock_generalist", "mock_critic", "mock_recommender"],
+            "selected_providers": ["mock_chatgpt", "mock_claude", "mock_gemini"],
             "provider_roles": {
-                "mock_generalist": "researcher",
-                "mock_critic": "critic",
-                "mock_recommender": "synthesizer",
+                "mock_chatgpt": "researcher",
+                "mock_claude": "critic",
+                "mock_gemini": "synthesizer",
             },
         },
     )
@@ -177,11 +177,11 @@ def test_follow_up_laptop_thread_all_mocks_and_synthesis_grounded(client: TestCl
     fan = client.post(
         f"/runs/{c['id']}/fanout",
         json={
-            "selected_providers": ["mock_generalist", "mock_critic", "mock_recommender"],
+            "selected_providers": ["mock_chatgpt", "mock_claude", "mock_gemini"],
             "provider_roles": {
-                "mock_generalist": "researcher",
-                "mock_critic": "critic",
-                "mock_recommender": "synthesizer",
+                "mock_chatgpt": "researcher",
+                "mock_claude": "critic",
+                "mock_gemini": "synthesizer",
             },
         },
     )

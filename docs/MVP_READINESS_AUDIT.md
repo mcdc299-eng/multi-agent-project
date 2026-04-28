@@ -14,7 +14,7 @@ Slices 1-8 are implemented and coherent:
 - Slice 2: deterministic compression, tests, verifier, basic frontend.
 - Slice 3: SQLite persistence for runs/artifacts/implementation tasks + exports.
 - Slice 4: provider abstraction, mock fanout, persisted provider runs, local synthesis.
-- **Default chat mocks (product):** `mock_generalist`, `mock_critic`, `mock_recommender` provide conversational, prompt-shaped placeholder outputs; **scaffold** mocks (`mock_architect`, `mock_dev_critic`, `mock_implementer`, `mock_faulty`) remain for deterministic regression tests. Joint synthesis merges successful provider text without external APIs.
+- **Default room mocks (product):** `mock_chatgpt`, `mock_claude`, `mock_gemini` (**Mock ChatGPT / Mock Claude / Mock Gemini**) provide conversational, model-flavored placeholder outputs; legacy IDs alias to the same adapters. **Scaffold** mocks (`mock_architect`, `mock_dev_critic`, `mock_implementer`, `mock_faulty`) remain for deterministic regression tests. Joint synthesis merges successful model replies without external APIs, using display names in user-facing copy.
 - Slice 5: opt-in OpenAI/Anthropic adapters (official SDKs).
 - Slice 6: sensitivity-aware external provider confirmation policy + provider-policy endpoint.
 - Slice 7: private-network readiness (CORS defaults, configurable frontend API base URL, LAN/Tailscale docs/scripts, mobile polish).

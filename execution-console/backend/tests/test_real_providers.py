@@ -166,13 +166,13 @@ def test_sensitive_mixed_mock_and_openai_blocks_only_external_without_confirmati
     fan = client.post(
         f"/runs/{rid}/fanout",
         json={
-            "selected_providers": ["mock_critic", "openai_responses"],
-            "provider_roles": {"mock_critic": "critic", "openai_responses": "architect"},
+            "selected_providers": ["mock_claude", "openai_responses"],
+            "provider_roles": {"mock_claude": "critic", "openai_responses": "architect"},
         },
     )
     assert fan.status_code == 200
     by_pid = {x["provider_id"]: x for x in fan.json()["provider_runs"]}
-    assert by_pid["mock_critic"]["status"] == "success"
+    assert by_pid["mock_claude"]["status"] == "success"
     assert by_pid["openai_responses"]["status"] == "error"
     assert "external_provider_blocked:" in (by_pid["openai_responses"].get("error") or "")
 
@@ -241,14 +241,14 @@ def test_openai_client_exception_fanout_continues(client: TestClient, monkeypatc
     fan = client.post(
         f"/runs/{rid}/fanout",
         json={
-            "selected_providers": ["openai_responses", "mock_critic"],
-            "provider_roles": {"openai_responses": "architect", "mock_critic": "critic"},
+            "selected_providers": ["openai_responses", "mock_claude"],
+            "provider_roles": {"openai_responses": "architect", "mock_claude": "critic"},
         },
     )
     assert fan.status_code == 200
     by_pid = {r["provider_id"]: r for r in fan.json()["provider_runs"]}
     assert by_pid["openai_responses"]["status"] == "error"
-    assert by_pid["mock_critic"]["status"] == "success"
+    assert by_pid["mock_claude"]["status"] == "success"
 
 
 def test_provider_prompting_includes_role_and_compression_rules() -> None:

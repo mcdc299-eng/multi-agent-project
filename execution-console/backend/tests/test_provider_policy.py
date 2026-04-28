@@ -23,7 +23,7 @@ def test_provider_policy_mocks_never_require_confirmation(client: TestClient) ->
     rid = _run(client, "sensitive")
     pol = client.post(
         f"/runs/{rid}/provider-policy",
-        json={"selected_providers": ["mock_architect", "mock_critic"]},
+        json={"selected_providers": ["mock_architect", "mock_claude"]},
     )
     assert pol.status_code == 200
     body = pol.json()

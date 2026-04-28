@@ -33,6 +33,9 @@ _LEAK_TERMS = (
 _DEBUG_TERMS = (
     "fingerprint",
     "deterministic mock",
+    "mock_chatgpt",
+    "mock_claude",
+    "mock_gemini",
     "mock_generalist",
     "mock_critic",
     "mock_recommender",
@@ -58,11 +61,11 @@ def test_laptop_question_mock_agents_avoid_repo_scaffold(client: TestClient) -> 
     fan = client.post(
         f"/runs/{run_id}/fanout",
         json={
-            "selected_providers": ["mock_generalist", "mock_critic", "mock_recommender"],
+            "selected_providers": ["mock_chatgpt", "mock_claude", "mock_gemini"],
             "provider_roles": {
-                "mock_generalist": "researcher",
-                "mock_critic": "critic",
-                "mock_recommender": "synthesizer",
+                "mock_chatgpt": "researcher",
+                "mock_claude": "critic",
+                "mock_gemini": "synthesizer",
             },
         },
     )
@@ -94,7 +97,7 @@ def test_laptop_question_mock_agents_avoid_repo_scaffold(client: TestClient) -> 
         for dbg in _DEBUG_TERMS:
             assert dbg not in blob
     assert "laptop" in merged or "budget" in merged or "price" in merged or "$2,000" in merged or "2000" in merged
-    assert body["evidence_quality"].startswith("Merged from agent replies only")
+    assert body["evidence_quality"].startswith("Merged from the selected models")
 
 
 def test_scaffold_mocks_still_emit_regression_markers(client: TestClient) -> None:

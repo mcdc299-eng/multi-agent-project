@@ -150,12 +150,13 @@ def main() -> int:
                 prov_by_id = {p.get("provider_id"): p for p in prov_json} if isinstance(prov_json, list) else {}
                 prov_ids = set(prov_by_id.keys())
                 mock_ids = {
-                    "mock_generalist",
-                    "mock_critic",
-                    "mock_recommender",
+                    "mock_chatgpt",
+                    "mock_claude",
+                    "mock_gemini",
                     "mock_architect",
                     "mock_dev_critic",
                     "mock_implementer",
+                    "mock_faulty",
                 }
                 mocks_ok = all(
                     prov_by_id.get(mid, {}).get("requires_external_network") is False
@@ -207,11 +208,11 @@ def main() -> int:
                 fanout = client.post(
                     f"/runs/{run_id}/fanout",
                     json={
-                        "selected_providers": ["mock_generalist", "mock_critic", "mock_recommender"],
+                        "selected_providers": ["mock_chatgpt", "mock_claude", "mock_gemini"],
                         "provider_roles": {
-                            "mock_generalist": "researcher",
-                            "mock_critic": "critic",
-                            "mock_recommender": "synthesizer",
+                            "mock_chatgpt": "researcher",
+                            "mock_claude": "critic",
+                            "mock_gemini": "synthesizer",
                         },
                     },
                 )
@@ -237,7 +238,7 @@ def main() -> int:
                     "POST /runs/{run_id}/synthesize",
                     synthesize.status_code == 200
                     and syn.get("best_answer")
-                    and syn.get("evidence_quality", "").startswith("Merged from agent replies only"),
+                    and syn.get("evidence_quality", "").startswith("Merged from the selected models"),
                     detail=f"status={synthesize.status_code}, body={synthesize.text}",
                 )
 
@@ -256,7 +257,7 @@ def main() -> int:
                     markdown_export.status_code == 200
                     and "content_markdown" in markdown_export.json()
                     and "## Provider Runs" in md_text
-                    and "mock_generalist" in md_text,
+                    and "mock_chatgpt" in md_text,
                     detail=f"status={markdown_export.status_code}, body={markdown_export.text}",
                 )
 
@@ -284,8 +285,8 @@ def main() -> int:
                     fu_fan = client.post(
                         f"/runs/{fu_id}/fanout",
                         json={
-                            "selected_providers": ["mock_generalist"],
-                            "provider_roles": {"mock_generalist": "researcher"},
+                            "selected_providers": ["mock_chatgpt"],
+                            "provider_roles": {"mock_chatgpt": "researcher"},
                         },
                     )
                     if fu_fan.status_code == 200:
@@ -327,14 +328,14 @@ def main() -> int:
                         f"/runs/{lap_id}/fanout",
                         json={
                             "selected_providers": [
-                                "mock_generalist",
-                                "mock_critic",
-                                "mock_recommender",
+                                "mock_chatgpt",
+                                "mock_claude",
+                                "mock_gemini",
                             ],
                             "provider_roles": {
-                                "mock_generalist": "researcher",
-                                "mock_critic": "critic",
-                                "mock_recommender": "synthesizer",
+                                "mock_chatgpt": "researcher",
+                                "mock_claude": "critic",
+                                "mock_gemini": "synthesizer",
                             },
                         },
                     )
@@ -355,14 +356,14 @@ def main() -> int:
                         f"/runs/{lap_fu_id}/fanout",
                         json={
                             "selected_providers": [
-                                "mock_generalist",
-                                "mock_critic",
-                                "mock_recommender",
+                                "mock_chatgpt",
+                                "mock_claude",
+                                "mock_gemini",
                             ],
                             "provider_roles": {
-                                "mock_generalist": "researcher",
-                                "mock_critic": "critic",
-                                "mock_recommender": "synthesizer",
+                                "mock_chatgpt": "researcher",
+                                "mock_claude": "critic",
+                                "mock_gemini": "synthesizer",
                             },
                         },
                     )

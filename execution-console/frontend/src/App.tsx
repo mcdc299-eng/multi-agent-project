@@ -48,6 +48,9 @@ import type {
 } from "./types";
 
 const DEFAULT_FANOUT_ROLES: Record<string, ProviderRole> = {
+  mock_chatgpt: "researcher",
+  mock_claude: "critic",
+  mock_gemini: "synthesizer",
   mock_generalist: "researcher",
   mock_critic: "critic",
   mock_recommender: "synthesizer",
@@ -72,38 +75,48 @@ const PROVIDER_ROLES: ProviderRole[] = [
 const ROOM_BEHAVIORS: { value: ChatMode; roomLabel: string; hint: string }[] = [
   {
     value: "ask_individually",
-    roomLabel: "Agents answer separately",
-    hint: "Each agent replies on its own. Use “Ask agents to confer” for a merged view.",
+    roomLabel: "Models answer separately",
+    hint: "Each selected model replies on its own. Use “Ask models to confer” for a room consensus.",
   },
   {
     value: "debate_options",
-    roomLabel: "Agents debate different perspectives",
-    hint: "Agents respond independently; confer manually when you want one recommendation.",
+    roomLabel: "Models offer different angles",
+    hint: "Models respond independently; confer manually when you want one joint recommendation.",
   },
   {
     value: "confer_and_recommend",
-    roomLabel: "Agents confer and recommend",
-    hint: "After replies, a joint recommendation is built automatically.",
+    roomLabel: "Models confer and recommend",
+    hint: "After replies, a joint recommendation is built automatically from the models in the room.",
   },
   {
     value: "solve_together",
-    roomLabel: "Agents solve toward a next step",
+    roomLabel: "Models solve toward a next step",
     hint: "Like confer: joint recommendation focuses on a coordinated plan forward.",
   },
 ];
 
-const DEFAULT_ROOM_PROVIDER_IDS = ["mock_generalist", "mock_critic", "mock_recommender"] as const;
+const DEFAULT_ROOM_PROVIDER_IDS = ["mock_chatgpt", "mock_claude", "mock_gemini"] as const;
 
 const AGENT_PRESETS: { key: string; label: string; providerIds: string[] }[] = [
   {
     key: "balanced",
-    label: "Default room",
+    label: "Default room (ChatGPT · Claude · Gemini mocks)",
     providerIds: [...DEFAULT_ROOM_PROVIDER_IDS],
   },
   {
     key: "debate_trio",
-    label: "Debate trio",
+    label: "Balanced three-model room",
     providerIds: [...DEFAULT_ROOM_PROVIDER_IDS],
+  },
+  {
+    key: "careful_review",
+    label: "Careful review (Claude + ChatGPT mocks)",
+    providerIds: ["mock_claude", "mock_chatgpt"],
+  },
+  {
+    key: "broad_comparison",
+    label: "Broad comparison (ChatGPT + Gemini mocks)",
+    providerIds: ["mock_chatgpt", "mock_gemini"],
   },
   {
     key: "implementation_scaffold",
@@ -187,7 +200,7 @@ function apiBaseShort(): string {
 function agentFriendlyError(displayName: string, err: string): string {
   const e = err.toLowerCase();
   if (e.includes("external_provider_blocked")) {
-    return `${displayName} did not run: confirm external agents in Agent room.`;
+    return `${displayName} did not run: confirm external models in Agent room.`;
   }
   if (e.includes("provider_disabled")) {
     return `${displayName} is not available in this environment.`;
@@ -349,7 +362,7 @@ export default function App() {
         (id) => providers.find((p) => p.provider_id === id)?.requires_external_network,
       );
     if (needsExternalConfirm && !externalProviderConfirm) {
-      setError("Confirm external agents in Agent room, then tap Continue.");
+      setError("Confirm external models in Agent room, then tap Continue.");
       setPendingAgentSend(true);
       return false;
     }
@@ -374,7 +387,7 @@ export default function App() {
         setError(
           synErr instanceof Error
             ? synErr.message
-            : "Joint recommendation could not be created. Try “Ask agents to confer”.",
+            : "Joint recommendation could not be created. Try “Ask models to confer”.",
         );
       }
     } else {
@@ -401,7 +414,7 @@ export default function App() {
       return;
     }
     if (selectedProviderIds.length === 0) {
-      setError("Select at least one agent in Agent room.");
+      setError("Select at least one model in Agent room.");
       return;
     }
     setLoading(true);
@@ -430,7 +443,7 @@ export default function App() {
       return;
     }
     if (selectedProviderIds.length === 0) {
-      setError("Choose agents in Agent room.");
+      setError("Choose models in Agent room.");
       return;
     }
     setLoading(true);
@@ -565,7 +578,7 @@ export default function App() {
         setProviders(list);
         await refreshRuns();
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load agents");
+        setError(err instanceof Error ? err.message : "Failed to load providers");
       }
     })();
   }, [authStatus]);
@@ -741,7 +754,7 @@ export default function App() {
   const selectedAgentCount = selectedProviderIds.length;
   const presetLabel =
     agentPresetKey === "custom"
-      ? `${selectedAgentCount} agents`
+      ? `${selectedAgentCount} models`
       : AGENT_PRESETS.find((p) => p.key === agentPresetKey)?.label ?? "Custom";
   const behaviorLabel = ROOM_BEHAVIORS.find((r) => r.value === chatMode)?.roomLabel ?? "";
   const roomSummary = `${presetLabel} · ${behaviorLabel} · ${sensitivity}`;
@@ -762,7 +775,8 @@ export default function App() {
         </button>
       </div>
       <p className="ec-agent-room-intro">
-        Who is in the room, how they behave, and how carefully we treat content for external agents.
+        Choose which models are in the room (local mocks or enabled cloud providers). External providers follow sensitivity
+        rules below.
       </p>
 
       <label className="ec-input-wrap">
@@ -783,7 +797,7 @@ export default function App() {
       <p className="ec-help">{ROOM_BEHAVIORS.find((m) => m.value === chatMode)?.hint}</p>
 
       <label className="ec-input-wrap">
-        <span className="ec-label">Agent preset</span>
+        <span className="ec-label">Room preset</span>
         <select
           className="ec-select"
           value={agentPresetKey}
@@ -795,7 +809,7 @@ export default function App() {
               {p.label}
             </option>
           ))}
-          <option value="custom">Custom ({selectedAgentCount} selected)</option>
+          <option value="custom">Custom ({selectedAgentCount} models)</option>
         </select>
       </label>
 
@@ -803,10 +817,10 @@ export default function App() {
 
       {providerPolicy && providerPolicy.requires_any_confirmation ? (
         <div className="ec-external-warn">
-          <strong>External agents need confirmation</strong>
+          <strong>External models need confirmation</strong>
           <p>
             This sensitivity (<code>{providerPolicy.sensitivity}</code>) requires your confirmation before content is
-            sent to selected external agents.
+            sent to selected external AI providers.
           </p>
           <ul>
             {providerPolicy.decisions
@@ -824,13 +838,13 @@ export default function App() {
               onChange={(e) => setExternalProviderConfirm(e.target.checked)}
               disabled={loading}
             />
-            <span>I understand this sends this message to the selected external AI agents.</span>
+            <span>I understand this sends this message to the selected external AI providers.</span>
           </label>
         </div>
       ) : null}
 
       <div className="ec-label" style={{ marginTop: 12 }}>
-        Agents in this room
+        Models in this room
       </div>
       <div className="ec-provider-list-room">
         {providers.map((p) => {
@@ -1073,9 +1087,10 @@ export default function App() {
           <div className="ec-conversation-scroll">
             {!currentRunId ? (
               <div className="ec-empty-state">
-                <h2 className="ec-empty-title">What should the agents help with?</h2>
+                <h2 className="ec-empty-title">What should the models help with?</h2>
                 <p className="ec-empty-sub">
-                  Ask a question and get multiple perspectives in one conversation.
+                  Ask once and get answers from ChatGPT-class, Claude-class, and other models in one room—then confer if
+                  you want a joint recommendation.
                 </p>
                 <div className="ec-empty-chips">
                   {EXAMPLE_CHIPS.map((ex) => (
@@ -1161,7 +1176,7 @@ export default function App() {
                       )}
                       {isLastTurn ? (
                         <section className="ec-joint-simple">
-                          <div className="ec-joint-role">Joint recommendation</div>
+                          <div className="ec-joint-role">Joint recommendation (room consensus)</div>
                           {synthesis ? (
                             <>
                               <div className="ec-joint-main">{synthesis.best_answer}</div>
@@ -1216,7 +1231,7 @@ export default function App() {
                               !prs.some((r) => (r.status === "success" || r.status === "ok") && r.output)
                             }
                           >
-                            Ask agents to confer
+                            Ask models to confer
                           </button>
                         </section>
                       ) : null}
@@ -1239,7 +1254,7 @@ export default function App() {
                 label="Message"
                 hideLabel
                 helperText={null}
-                placeholder="Message the agents…"
+                placeholder="Message the models in this room…"
                 className="ec-composer-textarea"
               />
               <div className="ec-composer-actions ec-composer-actions-row">

@@ -5,19 +5,26 @@ from app.providers.anthropic_provider import AnthropicMessagesProvider
 from app.providers.base import ProviderAdapter
 from app.providers.mock_providers import (
     MockArchitectProvider,
-    MockCriticProvider,
+    MockChatgptProvider,
+    MockClaudeProvider,
     MockFaultyProvider,
-    MockGeneralistProvider,
+    MockGeminiProvider,
     MockImplementerProvider,
-    MockRecommenderProvider,
     MockScaffoldCriticProvider,
 )
 from app.providers.openai_provider import OpenAIResponsesProvider
 
+"""Map legacy mock IDs to canonical room mocks (same adapter behavior)."""
+LEGACY_MOCK_PROVIDER_ALIASES: dict[str, str] = {
+    "mock_generalist": "mock_chatgpt",
+    "mock_critic": "mock_claude",
+    "mock_recommender": "mock_gemini",
+}
+
 _MOCK_ORDER = (
-    "mock_generalist",
-    "mock_critic",
-    "mock_recommender",
+    "mock_chatgpt",
+    "mock_claude",
+    "mock_gemini",
     "mock_architect",
     "mock_dev_critic",
     "mock_implementer",
@@ -25,9 +32,9 @@ _MOCK_ORDER = (
 )
 
 _ADAPTERS: dict[str, ProviderAdapter] = {
-    "mock_generalist": MockGeneralistProvider(),
-    "mock_critic": MockCriticProvider(),
-    "mock_recommender": MockRecommenderProvider(),
+    "mock_chatgpt": MockChatgptProvider(),
+    "mock_claude": MockClaudeProvider(),
+    "mock_gemini": MockGeminiProvider(),
     "mock_architect": MockArchitectProvider(),
     "mock_dev_critic": MockScaffoldCriticProvider(),
     "mock_implementer": MockImplementerProvider(),
@@ -35,6 +42,11 @@ _ADAPTERS: dict[str, ProviderAdapter] = {
     "openai_responses": OpenAIResponsesProvider(),
     "anthropic_messages": AnthropicMessagesProvider(),
 }
+
+
+def resolve_provider_id(provider_id: str) -> str:
+    """Canonical provider id for fanout, storage, and policy (legacy aliases supported)."""
+    return LEGACY_MOCK_PROVIDER_ALIASES.get(provider_id, provider_id)
 
 
 def list_provider_capabilities() -> list[ProviderCapability]:
@@ -51,7 +63,7 @@ def get_available_provider_ids() -> list[str]:
 
 
 def get_provider(provider_id: str) -> ProviderAdapter:
-    adapter = _ADAPTERS.get(provider_id)
+    adapter = _ADAPTERS.get(resolve_provider_id(provider_id))
     if adapter is None:
         raise KeyError(provider_id)
     return adapter

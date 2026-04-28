@@ -4,7 +4,7 @@
 
 ## Slice 11
 
-- **Mocks:** always available; deterministic, no network; **never** require external-provider confirmation. **Default chat-room agents:** `mock_generalist` (**Generalist**), `mock_critic` (**Critic**), `mock_recommender` (**Recommender**) — conversational placeholders that echo the user’s topic (shopping, planning, or software workflows) without live web or prices. **Fanout uses `raw_ask`** so agents answer the natural user message; the **reframed prompt** stays a separate artifact for **Advanced** (structured plan / exports), not injected into normal agent prompts. **Development / regression mocks:** `mock_architect`, `mock_dev_critic`, `mock_implementer` (repo-scaffold text for tests), plus `mock_faulty` (deterministic error path). Real product answers and current shopping data require **real providers** (and eventually search), not mocks alone.
+- **Mocks:** always available; deterministic, no network; **never** require external-provider confirmation. **Default room models (local):** `mock_chatgpt` (**Mock ChatGPT**), `mock_claude` (**Mock Claude**), `mock_gemini` (**Mock Gemini**) — clearly labeled stand-ins that echo the user’s topic (shopping, planning, or software workflows) without live web or prices. Legacy IDs `mock_generalist` / `mock_critic` / `mock_recommender` still **resolve** to the same adapters for old clients; new fanout rows use the canonical IDs. **Fanout uses `raw_ask`** so models answer the natural user message; the **reframed prompt** stays a separate artifact for **Advanced**. **Development / regression mocks:** `mock_architect`, `mock_dev_critic`, `mock_implementer` (repo-scaffold text), plus `mock_faulty`. Real product answers and current shopping data require **real providers** (and eventually search), not mocks alone.
 - **Real providers (opt-in):** `openai_responses` (OpenAI Responses API), `anthropic_messages` (Anthropic Messages API), official Python SDKs only.
 - **Global gating:** `ENABLE_REAL_PROVIDERS=true` **and** the matching API key must be set on the **server**. Otherwise adapters record `provider_disabled:` and **no outbound call** is made.
 - **Sensitivity policy (external providers only):** for runs with sensitivity `work-related`, `private`, or `sensitive`, fanout to providers with `requires_external_network=true` requires `external_provider_confirmation: true` on the fanout request (the UI provides a checkbox). `shareable` and `project-related` allow external fanout without that flag. Blocked attempts persist `external_provider_blocked:` on the provider run.
@@ -175,11 +175,11 @@ Invoke-RestMethod -Method GET -Uri "http://127.0.0.1:8000/runs/$runId/conversati
 ```powershell
 $runId = "YOUR_RUN_ID"
 $body = @{
-  selected_providers = @("mock_generalist", "mock_critic", "mock_recommender")
+  selected_providers = @("mock_chatgpt", "mock_claude", "mock_gemini")
   provider_roles = @{
-    mock_generalist = "researcher"
-    mock_critic = "critic"
-    mock_recommender = "synthesizer"
+    mock_chatgpt = "researcher"
+    mock_claude = "critic"
+    mock_gemini = "synthesizer"
   }
 } | ConvertTo-Json -Depth 5
 

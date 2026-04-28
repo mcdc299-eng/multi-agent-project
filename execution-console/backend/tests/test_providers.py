@@ -20,16 +20,18 @@ def test_get_providers_lists_mock_and_real_capabilities(client: TestClient) -> N
     caps = r.json()
     ids = {c["provider_id"] for c in caps}
     assert {
-        "mock_generalist",
-        "mock_critic",
-        "mock_recommender",
+        "mock_chatgpt",
+        "mock_claude",
+        "mock_gemini",
         "mock_architect",
         "mock_dev_critic",
         "mock_implementer",
         "mock_faulty",
     }.issubset(ids)
     ordered = [c["provider_id"] for c in caps if c["provider_type"] == "mock"]
-    assert ordered.index("mock_generalist") < ordered.index("mock_architect")
+    assert ordered.index("mock_chatgpt") < ordered.index("mock_architect")
+    chatgpt = next(c for c in caps if c["provider_id"] == "mock_chatgpt")
+    assert chatgpt["display_name"] == "Mock ChatGPT"
     assert "openai_responses" in ids
     assert "anthropic_messages" in ids
 
@@ -53,11 +55,11 @@ def test_fanout_saves_provider_runs(client: TestClient) -> None:
     run_id = _create_run(client)
     client.post(f"/runs/{run_id}/reframe")
     body = {
-        "selected_providers": ["mock_generalist", "mock_critic", "mock_recommender"],
+        "selected_providers": ["mock_chatgpt", "mock_claude", "mock_gemini"],
         "provider_roles": {
-            "mock_generalist": "researcher",
-            "mock_critic": "critic",
-            "mock_recommender": "synthesizer",
+            "mock_chatgpt": "researcher",
+            "mock_claude": "critic",
+            "mock_gemini": "synthesizer",
         },
     }
     fan = client.post(f"/runs/{run_id}/fanout", json=body)
@@ -92,11 +94,11 @@ def test_fanout_one_provider_error_continues(client: TestClient) -> None:
     fan = client.post(
         f"/runs/{run_id}/fanout",
         json={
-            "selected_providers": ["mock_generalist", "mock_faulty", "mock_critic"],
+            "selected_providers": ["mock_chatgpt", "mock_faulty", "mock_claude"],
             "provider_roles": {
-                "mock_generalist": "researcher",
+                "mock_chatgpt": "researcher",
                 "mock_faulty": "critic",
-                "mock_critic": "critic",
+                "mock_claude": "critic",
             },
         },
     )
@@ -105,7 +107,23 @@ def test_fanout_one_provider_error_continues(client: TestClient) -> None:
     assert len(rows) == 3
     statuses = {r["provider_id"]: r["status"] for r in rows}
     assert statuses["mock_faulty"] == "error"
-    assert statuses["mock_generalist"] == "success"
+    assert statuses["mock_chatgpt"] == "success"
+
+
+def test_fanout_legacy_mock_ids_normalize_to_canonical(client: TestClient) -> None:
+    run_id = _create_run(client)
+    client.post(f"/runs/{run_id}/reframe")
+    fan = client.post(
+        f"/runs/{run_id}/fanout",
+        json={
+            "selected_providers": ["mock_generalist"],
+            "provider_roles": {"mock_generalist": "researcher"},
+        },
+    )
+    assert fan.status_code == 200
+    pr = fan.json()["provider_runs"][0]
+    assert pr["provider_id"] == "mock_chatgpt"
+    assert pr["status"] == "success"
 
 
 def test_fanout_disabled_real_provider_records_error(client: TestClient) -> None:
@@ -145,7 +163,7 @@ def test_synthesize_creates_response_and_artifact(client: TestClient) -> None:
     assert body["run_id"] == run_id
     assert body["best_answer"]
     assert body["why"]
-    assert body["evidence_quality"].startswith("Merged from agent replies only")
+    assert body["evidence_quality"].startswith("Merged from the selected models")
     assert body["compressed_output_type"]
 
     arts = client.get(f"/runs/{run_id}/artifacts")
@@ -192,8 +210,8 @@ def test_json_export_includes_provider_runs(client: TestClient) -> None:
     client.post(
         f"/runs/{run_id}/fanout",
         json={
-            "selected_providers": ["mock_critic"],
-            "provider_roles": {"mock_critic": "critic"},
+            "selected_providers": ["mock_claude"],
+            "provider_roles": {"mock_claude": "critic"},
         },
     )
     js = client.get(f"/runs/{run_id}/export/json")
@@ -201,4 +219,4 @@ def test_json_export_includes_provider_runs(client: TestClient) -> None:
     content = js.json()["content"]
     assert "provider_runs" in content
     assert len(content["provider_runs"]) >= 1
-    assert content["provider_runs"][0]["provider_id"] == "mock_critic"
+    assert content["provider_runs"][0]["provider_id"] == "mock_claude"

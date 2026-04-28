@@ -24,13 +24,18 @@ def _pick_compressed_type(run: RunRecord) -> CompressedOutputType:
 
 def _agent_label(provider_id: str) -> str:
     return {
-        "mock_generalist": "Generalist",
-        "mock_critic": "Critic",
-        "mock_recommender": "Recommender",
+        "mock_chatgpt": "Mock ChatGPT",
+        "mock_claude": "Mock Claude",
+        "mock_gemini": "Mock Gemini",
+        "mock_generalist": "Mock ChatGPT",
+        "mock_critic": "Mock Claude",
+        "mock_recommender": "Mock Gemini",
         "mock_architect": "Development architect",
         "mock_dev_critic": "Development critic",
         "mock_implementer": "Development implementer",
-    }.get(provider_id, "Agent")
+        "openai_responses": "OpenAI (ChatGPT-class)",
+        "anthropic_messages": "Anthropic Claude",
+    }.get(provider_id, "Model")
 
 
 def _first_substantive_line(output: str | None) -> str:
@@ -139,58 +144,58 @@ def execute_synthesis(run_id: str, payload: SynthesisRequest) -> SynthesisRespon
             )
         best_answer = "\n".join(
             [
-                "### Recommendation",
+                "### Room consensus",
                 lead,
                 "",
-                "### Key reasons (from the agents)",
+                "### Based on the selected models’ replies",
                 *reason_bullets,
             ]
         )
     elif kind == "shopping":
         best_answer = "\n".join(
             [
-                "### Recommendation",
+                "### Room consensus",
                 f"For “{prompt_clip}”, the best fit depends on **use case**, **OS preference**, **portability**, and how much **GPU performance** you want for light gaming. "
                 "Around **$2,000**, pick **two non‑negotiable priorities** first—then compare a short list of models using **current prices** and hands‑on reviews.",
                 "",
-                "### Key reasons",
+                "### Based on the selected models’ replies",
                 *reason_bullets,
             ]
         )
     else:
         best_answer = "\n".join(
             [
-                "### Recommendation",
-                f"Given your question (“{prompt_clip}”), weigh the angles below together: the generalist frames options, the critic stress‑tests gaps, and the recommender points to a practical path forward.",
+                "### Room consensus",
+                f"Given your question (“{prompt_clip}”), **based on the selected models’ replies**: compare their emphases—structured framing, caveats, and alternative paths—then decide what fits your constraints.",
                 "",
-                "### Key reasons",
+                "### Key points from the models",
                 *reason_bullets,
             ]
         )
 
     if kind == "shopping_laptops":
         why = (
-            "The agents stayed on **laptop** trade‑offs—portability, **battery**, **RAM**, OS, and when a **gaming** GPU is worth the weight—using your thread, without browsing the web."
+            "The models stayed on **laptop** trade‑offs—portability, **battery**, **RAM**, OS, and when a **gaming** GPU is worth the weight—using your thread, without browsing the web."
         )
     else:
         why = (
-            "The generalist summarized trade‑offs, the critic listed missing constraints and risks, "
-            "and the recommender outlined how to narrow the decision—based only on your message, without browsing the web."
+            "Based on the selected models’ replies in this room—without live web lookup—the thread summarizes their combined angles so you can choose next steps."
         )
 
     crit_outputs = [
         (r.output or "")
         for r in selected
-        if "critic" in r.provider_id or r.provider_role == "critic"
+        if r.provider_role == "critic"
+        or r.provider_id in ("mock_claude", "mock_critic", "mock_dev_critic")
     ]
     disagreements_parts: list[str] = []
     if len(selected) >= 2:
         disagreements_parts.append(
             "The agents emphasize different angles; reconcile their priorities with your real constraints before you act."
         )
-    if any("missing" in o.lower() or "risks" in o.lower() for o in crit_outputs):
+    if any("missing" in o.lower() or "risks" in o.lower() or "caveat" in o.lower() for o in crit_outputs):
         disagreements_parts.append(
-            "The critic flags open questions—don’t treat any shortlist as final until those are answered."
+            "At least one model flags open questions or caveats—don’t treat any shortlist as final until those are answered."
         )
     if kind in ("shopping", "shopping_laptops"):
         disagreements_parts.append(
@@ -237,12 +242,12 @@ def execute_synthesis(run_id: str, payload: SynthesisRequest) -> SynthesisRespon
     n_ok = len(selected)
     conf_val = min(0.95, 0.55 + 0.08 * n_ok)
     confidence = (
-        f"{conf_val:.2f} — estimated from {n_ok} successful agent "
-        f"{'reply' if n_ok == 1 else 'replies'} in this chat."
+        f"{conf_val:.2f} — estimated from {n_ok} successful model "
+        f"{'reply' if n_ok == 1 else 'replies'} in this room."
     )
 
     evidence_quality = (
-        "Merged from agent replies only; not a substitute for live product research, current store prices, or domain expertise."
+        "Merged from the selected models’ replies only; not a substitute for live product research, current store prices, or domain expertise."
     )
 
     risk_body = ""
@@ -257,14 +262,14 @@ def execute_synthesis(run_id: str, payload: SynthesisRequest) -> SynthesisRespon
         if risk_body:
             break
     if not risk_body and crit_outputs:
-        risk_body = "See the critic’s section above for caveats."
+        risk_body = "See the caution-oriented model reply above for caveats."
     elif not risk_body:
-        risk_body = "No critic reply was included in this merge."
+        risk_body = "No caution-oriented model reply was included in this merge."
 
     best_next_action = (run.best_next_action or "").strip()
     if not best_next_action:
         for r in selected:
-            if "recommender" in r.provider_id and r.output:
+            if r.provider_id in ("mock_gemini", "mock_recommender") and r.output:
                 for line in r.output.splitlines():
                     stripped = line.strip()
                     if stripped.startswith("**Follow-up**:"):
@@ -274,7 +279,7 @@ def execute_synthesis(run_id: str, payload: SynthesisRequest) -> SynthesisRespon
                     break
     if not best_next_action:
         for r in selected:
-            if "recommender" in r.provider_id and r.output:
+            if r.provider_id in ("mock_gemini", "mock_recommender") and r.output:
                 for line in r.output.splitlines():
                     stripped = line.strip()
                     if stripped.startswith(("1.", "2.", "3.")) and len(stripped) > 15:

@@ -3,13 +3,16 @@ from __future__ import annotations
 from fastapi import HTTPException
 
 from app.models import FanoutRequest, FanoutResponse, ProviderRole
-from app.providers.registry import get_provider
+from app.providers.registry import get_provider, resolve_provider_id
 from app.services.provider_policy import evaluate_single_provider_policy
 from app.services.provider_run_store import save_provider_run
 from app.services.conversation_context import build_fanout_user_prompt
 from app.services.run_store import get_run
 
 _DEFAULT_ROLES: dict[str, ProviderRole] = {
+    "mock_chatgpt": "researcher",
+    "mock_claude": "critic",
+    "mock_gemini": "synthesizer",
     "mock_generalist": "researcher",
     "mock_critic": "critic",
     "mock_recommender": "synthesizer",
@@ -55,14 +58,20 @@ async def execute_fanout(run_id: str, payload: FanoutRequest) -> FanoutResponse:
     records = []
 
     for provider_id in payload.selected_providers:
+        canonical_id = resolve_provider_id(provider_id)
         try:
-            adapter = get_provider(provider_id)
+            adapter = get_provider(canonical_id)
         except KeyError:
             raise HTTPException(
                 status_code=400,
                 detail=f"unknown_provider: {provider_id!r} is not registered. Use GET /providers.",
             )
-        role: ProviderRole | None = role_map.get(provider_id) or _DEFAULT_ROLES.get(provider_id)
+        role: ProviderRole | None = (
+            role_map.get(provider_id)
+            or role_map.get(canonical_id)
+            or _DEFAULT_ROLES.get(provider_id)
+            or _DEFAULT_ROLES.get(canonical_id)
+        )
         if role is None:
             raise HTTPException(
                 status_code=400,
@@ -75,7 +84,7 @@ async def execute_fanout(run_id: str, payload: FanoutRequest) -> FanoutResponse:
         if not cap.enabled:
             pr = save_provider_run(
                 run_id=run_id,
-                provider_id=provider_id,
+                provider_id=canonical_id,
                 provider_role=role,
                 model=getattr(adapter, "model", None),
                 status="error",
@@ -90,7 +99,7 @@ async def execute_fanout(run_id: str, payload: FanoutRequest) -> FanoutResponse:
         if cap.requires_external_network and policy.requires_confirmation and not payload.external_provider_confirmation:
             pr = save_provider_run(
                 run_id=run_id,
-                provider_id=provider_id,
+                provider_id=canonical_id,
                 provider_role=role,
                 model=getattr(adapter, "model", None),
                 status="error",
@@ -110,7 +119,7 @@ async def execute_fanout(run_id: str, payload: FanoutRequest) -> FanoutResponse:
         except Exception as exc:  # noqa: BLE001
             pr = save_provider_run(
                 run_id=run_id,
-                provider_id=provider_id,
+                provider_id=canonical_id,
                 provider_role=role,
                 model=getattr(adapter, "model", None),
                 status="error",
@@ -133,7 +142,7 @@ async def execute_fanout(run_id: str, payload: FanoutRequest) -> FanoutResponse:
 
         pr = save_provider_run(
             run_id=run_id,
-            provider_id=provider_id,
+            provider_id=canonical_id,
             provider_role=role,
             model=getattr(adapter, "model", None),
             status=status,

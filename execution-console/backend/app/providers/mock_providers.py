@@ -265,14 +265,16 @@ class MockProviderBase(ABC):
     def _format_output(self, prompt: str, role: ProviderRole, fingerprint: str) -> str: ...
 
 
-class MockGeneralistProvider(MockProviderBase):
+class MockChatgptProvider(MockProviderBase):
+    """Deterministic local stand-in: structured, balanced framing (not the live OpenAI service)."""
+
     @property
     def provider_id(self) -> str:
-        return "mock_generalist"
+        return "mock_chatgpt"
 
     @property
     def display_name(self) -> str:
-        return "Generalist"
+        return "Mock ChatGPT"
 
     def _format_output(self, prompt: str, role: ProviderRole, fingerprint: str) -> str:
         _ = role, fingerprint
@@ -303,7 +305,7 @@ class MockGeneralistProvider(MockProviderBase):
                 )
             return "\n".join(
                 [
-                    "## Generalist",
+                    "## Mock ChatGPT",
                     f"- **Reflecting your question**: {clip}",
                     "",
                     "### Laptop shopping (context-aware)",
@@ -317,27 +319,26 @@ class MockGeneralistProvider(MockProviderBase):
         if bucket == "shopping":
             return "\n".join(
                 [
-                    "## Generalist",
+                    "## Mock ChatGPT",
                     f"- **Reflecting your question**: {clip}",
                     "",
-                    "### How to think about it",
+                    "### Clear framework",
                     "- Start from **how you will use it day to day** (mobility, screen work, creative workloads, gaming, battery life).",
                     "- **Prices, sales, and model availability change quickly**; treat specific SKUs as examples until you verify current listings.",
                     "",
-                    "### Practical angles",
-                    "- **Performance vs portability** usually trades battery, weight, and fan noise against GPU/CPU headroom.",
-                    "- **Ecosystem and OS** (Windows, macOS, Linux) can matter as much as raw specs for apps and workflows.",
+                    "### Decision steps",
+                    "- Name **two priorities** you will not compromise on, then compare candidates against them.",
+                    "- **Performance vs portability** trades battery, weight, and fan noise against GPU/CPU headroom.",
                 ]
             )
         if bucket == "software_meta":
             return "\n".join(
                 [
-                    "## Generalist",
+                    "## Mock ChatGPT",
                     f"- **Reflecting your question**: {clip}",
                     "",
-                    "### Framing",
-                    "- You are describing an **integration-style workflow** (multiple steps, persisted outputs, verification).",
-                    "- A good mental model is: define inputs, run each stage deliberately, then inspect artifacts before declaring success.",
+                    "### Structured approach",
+                    "- Treat this as an **integration-style workflow**: define inputs, run each stage deliberately, inspect artifacts before calling it done.",
                     "",
                     "### What to watch",
                     "- Environment drift (dependencies, ports, database path) is the usual surprise in local runs.",
@@ -345,29 +346,29 @@ class MockGeneralistProvider(MockProviderBase):
             )
         return "\n".join(
             [
-                "## Generalist",
+                "## Mock ChatGPT",
                 f"- **Reflecting your question**: {clip}",
                 "",
-                "### Summary",
+                "### Answer outline",
                 "- Restate the goal in one sentence, then list **2–4 plausible approaches** with the main trade-off for each.",
-                "- Call out **who the decision affects** and what “good enough” looks like on a tight timeline.",
+                "- State what “good enough” looks like given typical time and quality pressure.",
                 "",
-                "### Next refinement",
-                "- Add **constraints** (time, budget, quality bar, risk tolerance) so recommendations can narrow.",
+                "### Next step",
+                "- Add **constraints** (time, budget, risk tolerance) so the room can narrow recommendations.",
             ]
         )
 
 
-class MockCriticProvider(MockProviderBase):
-    """User-facing critic: constraints, risks, and missing information."""
+class MockClaudeProvider(MockProviderBase):
+    """Deterministic local stand-in: careful caveats and missing context (not the live Anthropic service)."""
 
     @property
     def provider_id(self) -> str:
-        return "mock_critic"
+        return "mock_claude"
 
     @property
     def display_name(self) -> str:
-        return "Critic"
+        return "Mock Claude"
 
     def _format_output(self, prompt: str, role: ProviderRole, fingerprint: str) -> str:
         _ = role, fingerprint
@@ -390,10 +391,10 @@ class MockCriticProvider(MockProviderBase):
                 )
             return "\n".join(
                 [
-                    "## Critic",
+                    "## Mock Claude",
                     f"- **Your question**: {clip}",
                     "",
-                    "### Missing constraints (laptop pick)",
+                    "### Open questions (laptop pick)",
                     "- **OS preference** (macOS vs Windows vs Linux) and any must-have apps.",
                     "- **Screen size** (compact 13–14in vs roomier 15–16in) and matte vs glossy in bright rooms.",
                     "- **GPU**: do you need discrete graphics for gaming, 3D, or ML—or is integrated graphics enough?",
@@ -401,18 +402,18 @@ class MockCriticProvider(MockProviderBase):
                     "- **Keyboard/trackpad** quality and **warranty/support** where you live.",
                     *extras,
                     "",
-                    "### Risks",
-                    "- **Stale pricing and listings**—confirm **current** retailer pages; we are not browsing the web.",
-                    "- **Gaming laptops** can be loud/heavy; great if you need GPU power, poor default for **travel + coding** unless you truly need the GPU.",
+                    "### Caveats",
+                    "- **Stale pricing and listings**—confirm **current** retailer pages; this mock does not browse the web.",
+                    "- **Gaming laptops** can be loud/heavy; great if you need GPU power, awkward default for **travel + coding** unless you truly need the GPU.",
                 ]
             )
         if bucket == "shopping":
             return "\n".join(
                 [
-                    "## Critic",
+                    "## Mock Claude",
                     f"- **Your question**: {clip}",
                     "",
-                    "### Missing constraints",
+                    "### What we’d want to pin down",
                     "- **Operating system** needs (or lock-in to a specific ecosystem).",
                     "- **Primary use case** intensity: browsing/office vs software dev vs gaming vs video/3D.",
                     "- **Portability**: weight limits, bag size, need for all-day battery away from outlets.",
@@ -420,7 +421,7 @@ class MockCriticProvider(MockProviderBase):
                     "- **Performance floor**: integrated vs discrete GPU, RAM and storage minimums, upgradeability.",
                     "- **Support**: warranty length, accidental damage, regional service quality.",
                     "",
-                    "### Risks",
+                    "### Caveats",
                     "- **Stale pricing**: nothing here reflects current deals, tax, or shipping—check retailers before you buy.",
                     "- **Spec sheet traps**: peak wattage vs sustained performance, keyboard feel, and thermals matter in real use.",
                 ]
@@ -428,10 +429,10 @@ class MockCriticProvider(MockProviderBase):
         if bucket == "software_meta":
             return "\n".join(
                 [
-                    "## Critic",
+                    "## Mock Claude",
                     f"- **Your question**: {clip}",
                     "",
-                    "### Risks",
+                    "### Caveats",
                     "- Skipping a step (for example reframing or policy checks) can make later results look valid when they are not.",
                     "- Local-only flows will not catch production-only failures: auth, HTTPS cookies, real provider quotas, and latency.",
                     "",
@@ -442,29 +443,31 @@ class MockCriticProvider(MockProviderBase):
             )
         return "\n".join(
             [
-                "## Critic",
+                "## Mock Claude",
                 f"- **Your question**: {clip}",
                 "",
-                "### Missing assumptions",
+                "### Assumptions to verify",
                 "- **Success criteria** and how you will measure them.",
-                "- **Stakeholders** who can veto or redirect the work.",
+                "- **Who needs to agree** before you commit (team, client, compliance).",
                 "- **Timeline and budget**, including opportunity cost of delay.",
                 "",
-                "### Failure modes",
+                "### What could go wrong",
                 "- Over-fitting a plan to today’s constraints while ignoring **reversibility** and **exit options**.",
                 "- Confusing activity (busywork) with progress toward the stated outcome.",
             ]
         )
 
 
-class MockRecommenderProvider(MockProviderBase):
+class MockGeminiProvider(MockProviderBase):
+    """Deterministic local stand-in: alternatives and comparisons (not the live Google service)."""
+
     @property
     def provider_id(self) -> str:
-        return "mock_recommender"
+        return "mock_gemini"
 
     @property
     def display_name(self) -> str:
-        return "Recommender"
+        return "Mock Gemini"
 
     def _format_output(self, prompt: str, role: ProviderRole, fingerprint: str) -> str:
         _ = role, fingerprint
@@ -500,7 +503,7 @@ class MockRecommenderProvider(MockProviderBase):
                 )
             return "\n".join(
                 [
-                    "## Recommender",
+                    "## Mock Gemini",
                     f"- **Your question**: {clip}",
                     "",
                     rec_body,
@@ -511,16 +514,19 @@ class MockRecommenderProvider(MockProviderBase):
         if bucket == "shopping":
             return "\n".join(
                 [
-                    "## Recommender",
+                    "## Mock Gemini",
                     f"- **Your question**: {clip}",
                     "",
-                    "### Decision framework",
-                    "1. Pick **two priorities** you will not compromise on (examples: battery + quiet operation, or GPU + high refresh display).",
-                    "2. Choose **OS and form factor** (13–14in portability vs 15–16in workspace).",
-                    "3. Shortlist **3–5 models**, then compare **warranty**, reviews, thermals, keyboard, and trackpad.",
+                    "### Compare options",
+                    "- **Path A — maximum portability**: smaller screen, longer battery, lighter charger; may cap GPU and thermals.",
+                    "- **Path B — maximum workspace**: larger screen and often better cooling; heavier in the bag.",
+                    "- **Path C — GPU-forward**: better for gaming or GPU workloads; usually louder and less travel-friendly.",
+                    "",
+                    "### Trade-offs to weigh",
+                    "- Pick **two non‑negotiables** (battery, weight, GPU, display, silence), then shortlist against those—not against every spec.",
                     "",
                     "### Note on prices",
-                    "- Any model names you see elsewhere should be **double-checked** against current retailers; nothing here browses the web.",
+                    "- **Double-check** retailers; this mock does not browse the web or quote live prices.",
                     "",
                     "**Follow-up**: What is your primary use (gaming, coding, office, school, travel) and do you need Windows, macOS, or either?",
                 ]
@@ -528,29 +534,29 @@ class MockRecommenderProvider(MockProviderBase):
         if bucket == "software_meta":
             return "\n".join(
                 [
-                    "## Recommender",
+                    "## Mock Gemini",
                     f"- **Your question**: {clip}",
                     "",
-                    "### Recommended next step",
-                    "- Run your **end-to-end script** on a clean environment (fresh DB path) and keep logs for each stage.",
-                    "- Capture **artifacts** (exports, synthesis summary) and review them before treating the run as done.",
+                    "### Practical paths",
+                    "- **Fast validation**: run the smallest slice end-to-end on a clean environment and log each step.",
+                    "- **Broader confidence**: repeat with a second environment or dataset before treating results as general.",
                     "",
                     "### If something fails",
-                    "- Isolate whether it is **data**, **configuration**, or **network**; fix the narrowest layer first.",
+                    "- Narrow it to **data**, **configuration**, or **network** before changing code and architecture at once.",
                 ]
             )
         return "\n".join(
             [
-                "## Recommender",
+                "## Mock Gemini",
                 f"- **Your question**: {clip}",
                 "",
-                "### Recommendation",
-                "- Choose the option that **best survives** the critic’s list of gaps while meeting your top two priorities.",
+                "### Alternative angles",
+                "- Lay out **2–4 credible approaches** and what you gain or lose with each (speed, cost, risk, simplicity).",
                 "",
-                "### Next step",
-                "- Run a **small experiment** (time-boxed) to validate the riskiest assumption; then revisit scope.",
+                "### Tie-breaker",
+                "- Choose the path that still works if your **riskiest assumption** is wrong.",
                 "",
-                "**Follow-up**: What deadline matters most, and what would you consider a successful outcome?",
+                "**Follow-up**: What would you optimize for first—**speed**, **cost**, or **safety margin**?",
             ]
         )
 
