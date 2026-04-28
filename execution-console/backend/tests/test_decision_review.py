@@ -78,6 +78,36 @@ def test_complete_run_sets_completed_and_creates_artifact(client: TestClient) ->
     assert any(a["id"] == aid and a["artifact_type"] == "decision_record" for a in arts.json())
 
 
+def test_complete_same_run_second_time_returns_409(client: TestClient) -> None:
+    rid = _create_run(client)
+    first = client.post(
+        f"/runs/{rid}/complete",
+        json={
+            "decision_record": {
+                "compressed_output_type": "decision",
+                "reason": "Initial close",
+                "confidence": "high",
+                "next_action": "Track outcomes",
+            }
+        },
+    )
+    assert first.status_code == 200
+
+    second = client.post(
+        f"/runs/{rid}/complete",
+        json={
+            "decision_record": {
+                "compressed_output_type": "artifact",
+                "reason": "Should fail",
+                "confidence": "low",
+                "next_action": "N/A",
+            }
+        },
+    )
+    assert second.status_code == 409
+    assert "already closed" in second.json().get("detail", "")
+
+
 def test_complete_defer_sets_deferred(client: TestClient) -> None:
     rid = _create_run(client)
     done = client.post(
@@ -93,6 +123,37 @@ def test_complete_defer_sets_deferred(client: TestClient) -> None:
     )
     assert done.status_code == 200
     assert done.json()["run"]["completion_status"] == "deferred"
+
+
+def test_complete_deferred_run_again_returns_409(client: TestClient) -> None:
+    rid = _create_run(client)
+    first = client.post(
+        f"/runs/{rid}/complete",
+        json={
+            "decision_record": {
+                "compressed_output_type": "defer_with_reason",
+                "reason": "Need more info",
+                "confidence": "low",
+                "next_action": "Wait",
+            }
+        },
+    )
+    assert first.status_code == 200
+    assert first.json()["run"]["completion_status"] == "deferred"
+
+    second = client.post(
+        f"/runs/{rid}/complete",
+        json={
+            "decision_record": {
+                "compressed_output_type": "decision",
+                "reason": "Should fail after defer",
+                "confidence": "low",
+                "next_action": "N/A",
+            }
+        },
+    )
+    assert second.status_code == 409
+    assert "completion_status='deferred'" in second.json().get("detail", "")
 
 
 def test_export_includes_decision_records_and_completion(client: TestClient) -> None:

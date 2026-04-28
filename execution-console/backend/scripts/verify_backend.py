@@ -377,6 +377,24 @@ def main() -> int:
                     detail=f"status={complete_run.status_code}, body={complete_run.text}",
                 )
 
+                complete_again = client.post(
+                    f"/runs/{run_id}/complete",
+                    json={
+                        "decision_record": {
+                            "compressed_output_type": "decision",
+                            "reason": "Should be blocked for closed run.",
+                            "confidence": "low",
+                            "next_action": "No-op",
+                        }
+                    },
+                )
+                detail_again = complete_again.json().get("detail", "") if complete_again.status_code != 200 else ""
+                ok &= _check(
+                    "second completion blocked for closed run",
+                    complete_again.status_code == 409 and "already closed" in detail_again,
+                    detail=f"status={complete_again.status_code}, body={complete_again.text}",
+                )
+
                 arts_after = client.get(f"/runs/{run_id}/artifacts")
                 arts_list = arts_after.json() if arts_after.status_code == 200 else []
                 ok &= _check(

@@ -3,6 +3,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from uuid import uuid4
 
+from fastapi import HTTPException
+
 from app.db import get_connection
 from app.models import (
     CompleteRunRequest,
@@ -105,6 +107,15 @@ def _decision_record_markdown(dr: DecisionRecord) -> str:
 
 
 def complete_run(run_id: str, request: CompleteRunRequest) -> CompleteRunResponse:
+    run = get_run(run_id)
+    if run.completion_status in ("completed", "deferred"):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Run {run_id} is already closed with completion_status={run.completion_status!r} "
+                "and cannot be completed again."
+            ),
+        )
     dr = create_decision_record(run_id, request.decision_record)
     completed_at = _now_iso()
     status: CompletionStatus = (
