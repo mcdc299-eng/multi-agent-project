@@ -31,19 +31,26 @@ def _strip_or_none(name: str) -> str | None:
     return s or None
 
 
-_DEFAULT_CORS_ORIGINS: tuple[str, ...] = (
-    "http://127.0.0.1:5173",
-    "http://localhost:5173",
-)
+_VITE_DEV_PORTS: tuple[int, ...] = (5173, 5174, 5175, 5176, 5177, 5178)
+
+
+def _default_cors_origins() -> tuple[str, ...]:
+    """Origins for local Vite dev: IPv4, hostname, and IPv6 loopback (browsers may use any of these)."""
+    out: list[str] = []
+    for port in _VITE_DEV_PORTS:
+        out.append(f"http://127.0.0.1:{port}")
+        out.append(f"http://localhost:{port}")
+        out.append(f"http://[::1]:{port}")
+    return tuple(out)
 
 
 def parse_cors_origins() -> list[str]:
     """Comma-separated EXECUTION_CONSOLE_CORS_ORIGINS, or local Vite defaults (never '*')."""
     raw = os.getenv("EXECUTION_CONSOLE_CORS_ORIGINS")
     if raw is None or not raw.strip():
-        return list(_DEFAULT_CORS_ORIGINS)
+        return list(_default_cors_origins())
     parts = [p.strip() for p in raw.split(",") if p.strip()]
-    return parts if parts else list(_DEFAULT_CORS_ORIGINS)
+    return parts if parts else list(_default_cors_origins())
 
 
 def _backend_port() -> int:
@@ -71,7 +78,8 @@ class Settings(BaseModel):
 
     cors_origins: list[str] = Field(default_factory=parse_cors_origins)
     cors_allow_credentials: bool = Field(
-        default_factory=lambda: _truthy_env("EXECUTION_CONSOLE_CORS_ALLOW_CREDENTIALS", False)
+        # Frontend uses credentials: "include" for session cookies; explicit origins only (never '*').
+        default_factory=lambda: _truthy_env("EXECUTION_CONSOLE_CORS_ALLOW_CREDENTIALS", True)
     )
     backend_host: str = Field(
         default_factory=lambda: os.getenv("EXECUTION_CONSOLE_BACKEND_HOST", "127.0.0.1").strip() or "127.0.0.1"
