@@ -1,6 +1,6 @@
 # Execution Console
 
-**Product framing:** the **primary** frontend is **Multi-Agent Chat** (message → multi-provider replies → optional **joint recommendation**). Compression, implementation-task generation, run completion/decision records, and exports remain available under **Advanced** in the UI; backend endpoints are unchanged.
+**Product framing:** the **primary** frontend is **Multi-Agent Chat** (message → multi-provider replies → optional **joint recommendation**). Compression, implementation-task generation, run completion/decision records, and exports remain available under **Advanced** in the UI; backend endpoints are unchanged. The UI is intentionally **calm and chat-forward** (warm neutrals, system font stack, centered transcript, soft composer card) without a heavy UI framework.
 
 ## Slice 11
 
