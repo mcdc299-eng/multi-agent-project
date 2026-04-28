@@ -30,6 +30,9 @@ from app.models import (
     ProviderCapability,
     ProviderPolicyRequest,
     ProviderPolicyResponse,
+    ProvidersReadinessResponse,
+    ProviderSmokeTestRequest,
+    ProviderSmokeTestResponse,
     ProviderRunRecord,
     RunReviewResponse,
     SaveImplementationTaskRequest,
@@ -75,6 +78,7 @@ from app.services.auth_service import (
     verify_password,
 )
 from app.services.ops_preflight import run_ops_preflight
+from app.services.provider_readiness_service import build_providers_readiness, execute_provider_smoke_test
 from app.services.synthesis_service import execute_synthesis
 
 
@@ -197,6 +201,16 @@ def auth_logout(response: Response) -> dict[str, str]:
 @app.get("/providers", response_model=list[ProviderCapability])
 def providers_list() -> list[ProviderCapability]:
     return list_provider_capabilities()
+
+
+@app.get("/providers/readiness", response_model=ProvidersReadinessResponse)
+def providers_readiness() -> ProvidersReadinessResponse:
+    return build_providers_readiness()
+
+
+@app.post("/providers/smoke-test", response_model=ProviderSmokeTestResponse)
+async def providers_smoke_test(payload: ProviderSmokeTestRequest) -> ProviderSmokeTestResponse:
+    return await execute_provider_smoke_test(payload)
 
 
 @app.post("/prompts/reframe", response_model=ReframeResponse)

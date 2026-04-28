@@ -172,6 +172,35 @@ export interface ProviderCapability {
   disabled_reason?: string | null;
 }
 
+export interface ProviderReadinessEntry {
+  provider_id: string;
+  display_name: string;
+  configured: boolean;
+  enabled: boolean;
+  requires_external_network: boolean;
+  disabled_reason?: string | null;
+}
+
+export interface ProvidersReadinessResponse {
+  real_providers_enabled: boolean;
+  providers: ProviderReadinessEntry[];
+  can_run_real_smoke: boolean;
+  notes: string[];
+}
+
+export interface ProviderSmokeTestResult {
+  provider_id: string;
+  display_name: string;
+  status: "success" | "error";
+  output: string | null;
+  error: string | null;
+  latency_ms: number | null;
+}
+
+export interface ProviderSmokeTestResponse {
+  results: ProviderSmokeTestResult[];
+}
+
 export interface ProviderRunRecord {
   id: string;
   run_id: string;

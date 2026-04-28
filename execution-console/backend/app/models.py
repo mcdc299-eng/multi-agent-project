@@ -325,3 +325,38 @@ class SynthesisResponse(BaseModel):
     risk: str
     best_next_action: str
     compressed_output_type: CompressedOutputType
+
+
+class ProviderReadinessEntry(BaseModel):
+    provider_id: str
+    display_name: str
+    configured: bool
+    enabled: bool
+    requires_external_network: bool
+    disabled_reason: str | None = None
+
+
+class ProvidersReadinessResponse(BaseModel):
+    real_providers_enabled: bool
+    providers: list[ProviderReadinessEntry]
+    can_run_real_smoke: bool
+    notes: list[str]
+
+
+class ProviderSmokeTestRequest(BaseModel):
+    selected_providers: list[str] = Field(min_length=1)
+    message: str | None = Field(default=None, max_length=4000)
+    external_provider_confirmation: bool = False
+
+
+class ProviderSmokeTestResult(BaseModel):
+    provider_id: str
+    display_name: str
+    status: Literal["success", "error"]
+    output: str | None = None
+    error: str | None = None
+    latency_ms: int | None = None
+
+
+class ProviderSmokeTestResponse(BaseModel):
+    results: list[ProviderSmokeTestResult]

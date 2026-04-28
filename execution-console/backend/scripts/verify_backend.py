@@ -183,6 +183,36 @@ def main() -> int:
                     detail=f"status={providers.status_code}, body={providers.text}",
                 )
 
+                readiness = client.get("/providers/readiness")
+                rbody = readiness.json() if readiness.status_code == 200 else {}
+                rprovs = rbody.get("providers") if isinstance(rbody.get("providers"), list) else []
+                rids = {p.get("provider_id") for p in rprovs}
+                ro = next((p for p in rprovs if p.get("provider_id") == "openai_responses"), {})
+                ra = next((p for p in rprovs if p.get("provider_id") == "anthropic_messages"), {})
+                ok &= _check(
+                    "GET /providers/readiness (real providers off without keys)",
+                    readiness.status_code == 200
+                    and rbody.get("real_providers_enabled") is False
+                    and rbody.get("can_run_real_smoke") is False
+                    and rids == {"openai_responses", "anthropic_messages"}
+                    and ro.get("enabled") is False
+                    and ra.get("enabled") is False,
+                    detail=f"status={readiness.status_code}, body={readiness.text}",
+                )
+                smoke_block = client.post(
+                    "/providers/smoke-test",
+                    json={
+                        "selected_providers": ["openai_responses"],
+                        "external_provider_confirmation": False,
+                    },
+                )
+                det = smoke_block.json().get("detail") if smoke_block.status_code == 400 else ""
+                ok &= _check(
+                    "POST /providers/smoke-test blocked without confirmation",
+                    smoke_block.status_code == 400 and "external_provider_confirmation_required" in (det or ""),
+                    detail=f"status={smoke_block.status_code}, body={smoke_block.text}",
+                )
+
                 create_run = client.post(
                     "/runs",
                     json={

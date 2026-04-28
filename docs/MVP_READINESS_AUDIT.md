@@ -17,6 +17,7 @@ Slices 1-8 are implemented and coherent:
 - **Default room mocks (product):** `mock_chatgpt`, `mock_claude`, `mock_gemini` (**Mock ChatGPT / Mock Claude / Mock Gemini**) provide conversational, model-flavored placeholder outputs; legacy IDs alias to the same adapters. **Scaffold** mocks (`mock_architect`, `mock_dev_critic`, `mock_implementer`, `mock_faulty`) remain for deterministic regression tests. Joint synthesis merges successful model replies without external APIs, using display names in user-facing copy.
 - Slice 5: opt-in OpenAI/Anthropic adapters (official SDKs).
 - Slice 6: sensitivity-aware external provider confirmation policy + provider-policy endpoint.
+- **Real-provider readiness / smoke:** `GET /providers/readiness` (OpenAI + Anthropic only, no secrets) and **`POST /providers/smoke-test`** (stateless, real adapters only, **`external_provider_confirmation` required**). The **Agent room** surfaces readiness, `.env` help, and an optional smoke action; mocks remain the default for chat.
 - Slice 7: private-network readiness (CORS defaults, configurable frontend API base URL, LAN/Tailscale docs/scripts, mobile polish).
 - Slice 8: run review + decision records + terminal run completion/defer semantics + completion fields in exports.
 

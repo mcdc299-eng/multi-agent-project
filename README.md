@@ -76,6 +76,8 @@ Optional helpers: `execution-console\scripts\run_backend_lan.ps1` and `run_front
 
 - `GET /health`
 - `GET /providers` — mocks + real provider metadata (`configured`, `enabled`, `disabled_reason`; **no secrets**)
+- `GET /providers/readiness` — real providers only (OpenAI / Anthropic): enabled flags, reasons, and setup **notes** (**no secrets**)
+- `POST /providers/smoke-test` — optional **stateless** live check (real providers only; requires `external_provider_confirmation`; does not create runs)
 - `POST /runs/{run_id}/provider-policy` — policy preview for selected providers (no outbound calls; **no secrets**)
 - `GET /runs/{run_id}/review` — run review (recommended completion type, missing items)
 - `POST /runs/{run_id}/decision-records` / `GET .../decision-records` — decision record CRUD (persisted)

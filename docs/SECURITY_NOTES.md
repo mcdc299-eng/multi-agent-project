@@ -30,6 +30,11 @@ The backend evaluates policy **per provider** during fanout. Disabled providers 
 
 Use **`POST /runs/{run_id}/provider-policy`** for a safe preview (no keys, no outbound calls).
 
+### Readiness and smoke-test endpoints
+
+- **`GET /providers/readiness`** exposes only non-secret capability fields for OpenAI and Anthropic adapters (same class of metadata as `/providers`). It does **not** return API keys or env values.
+- **`POST /providers/smoke-test`** performs a **small, intentional** outbound call only when the caller sets **`external_provider_confirmation: true`** and selects **`openai_responses` / `anthropic_messages` only**. It does **not** write runs or artifacts; it reuses the same adapters as fanout. Treat it like any other external call: use on trusted networks, with keys only in backend environment.
+
 ## Sensitivity Levels
 
 - `shareable` — external allowed without extra confirmation.

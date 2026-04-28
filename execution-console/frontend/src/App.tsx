@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import {
   compressPersistedRun,
@@ -7,6 +7,7 @@ import {
   exportRunMarkdown,
   fanoutRun,
   fetchProviderPolicy,
+  fetchProviderReadiness,
   followUpRun,
   generatePersistedImplementationTask,
   getApiBaseUrl,
@@ -18,6 +19,7 @@ import {
   listRuns,
   login,
   logout,
+  postProviderSmokeTest,
   reframeRun,
   synthesizeRun,
 } from "./api";
@@ -40,6 +42,8 @@ import type {
   ProviderPolicyResponse,
   ProviderRole,
   ProviderRunRecord,
+  ProviderSmokeTestResult,
+  ProvidersReadinessResponse,
   ReframeResponse,
   RunRecord,
   RunType,
@@ -113,6 +117,8 @@ const ROOM_BEHAVIORS: { value: ChatMode; roomLabel: string; hint: string }[] = [
 ];
 
 const DEFAULT_ROOM_PROVIDER_IDS = ["mock_chatgpt", "mock_claude", "mock_gemini"] as const;
+
+const REAL_EXTERNAL_PROVIDER_IDS = ["openai_responses", "anthropic_messages"] as const;
 
 const AGENT_PRESETS: { key: string; label: string; providerIds: string[] }[] = [
   {
@@ -255,6 +261,12 @@ export default function App() {
   const [externalProviderConfirm, setExternalProviderConfirm] = useState(false);
   const [pendingAgentSend, setPendingAgentSend] = useState(false);
   const [agentRoomOpen, setAgentRoomOpen] = useState(false);
+  const [providerReadiness, setProviderReadiness] = useState<ProvidersReadinessResponse | null>(null);
+  const [providerReadinessLoading, setProviderReadinessLoading] = useState(false);
+  const [realSmokeConfirm, setRealSmokeConfirm] = useState(false);
+  const [realSmokeSelected, setRealSmokeSelected] = useState<string[]>([]);
+  const [realSmokeResults, setRealSmokeResults] = useState<ProviderSmokeTestResult[] | null>(null);
+  const [realSmokeLoading, setRealSmokeLoading] = useState(false);
   const [authStatus, setAuthStatus] = useState<AuthStatusResponse | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [loginUsername, setLoginUsername] = useState("");
@@ -263,6 +275,49 @@ export default function App() {
   const refreshRuns = async () => {
     const runList = await listRuns();
     setRuns(runList);
+  };
+
+  const loadProviderReadiness = useCallback(async () => {
+    setProviderReadinessLoading(true);
+    try {
+      const data = await fetchProviderReadiness();
+      setProviderReadiness(data);
+    } catch {
+      setProviderReadiness(null);
+    } finally {
+      setProviderReadinessLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!agentRoomOpen) {
+      return;
+    }
+    void loadProviderReadiness();
+  }, [agentRoomOpen, loadProviderReadiness]);
+
+  const toggleRealSmokeProvider = (id: string) => {
+    setRealSmokeSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const onRealSmokeTest = async () => {
+    if (!realSmokeConfirm || realSmokeSelected.length === 0) {
+      return;
+    }
+    setRealSmokeLoading(true);
+    setRealSmokeResults(null);
+    setError(null);
+    try {
+      const res = await postProviderSmokeTest({
+        selected_providers: realSmokeSelected,
+        external_provider_confirmation: true,
+      });
+      setRealSmokeResults(res.results);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Smoke test failed");
+    } finally {
+      setRealSmokeLoading(false);
+    }
   };
 
   const providerDisplayName = (id: string) =>
@@ -913,6 +968,127 @@ export default function App() {
             </div>
           );
         })}
+      </div>
+
+      <div className="ec-real-providers-panel">
+        <h3 className="ec-real-providers-title">Real providers</h3>
+        <p className="ec-help">
+          Live OpenAI and Anthropic calls are opt-in. Chat defaults to local mocks; this does not change your room
+          selection.
+        </p>
+        {providerReadinessLoading ? <p className="ec-muted">Loading readiness…</p> : null}
+        {!providerReadinessLoading && providerReadiness ? (
+          <>
+            <p className="ec-real-providers-summary">
+              <strong>Real providers enabled</strong>: {providerReadiness.real_providers_enabled ? "Yes" : "No"}
+              {" · "}
+              <strong>Smoke test ready</strong>: {providerReadiness.can_run_real_smoke ? "Yes" : "No"}
+            </p>
+            <ul className="ec-real-providers-list">
+              {providerReadiness.providers.map((p) => (
+                <li key={p.provider_id}>
+                  <strong>{p.display_name}</strong>
+                  <div className="ec-real-providers-meta">
+                    Configured: {p.configured ? "yes" : "no"} · Enabled: {p.enabled ? "yes" : "no"}
+                  </div>
+                  {p.disabled_reason ? <div className="ec-muted ec-real-providers-reason">{p.disabled_reason}</div> : null}
+                </li>
+              ))}
+            </ul>
+            {providerReadiness.notes.length > 0 ? (
+              <ul className="ec-real-providers-notes ec-muted">
+                {providerReadiness.notes.map((n, i) => (
+                  <li key={i}>{n}</li>
+                ))}
+              </ul>
+            ) : null}
+            <details className="ec-real-providers-help">
+              <summary>Local setup help</summary>
+              <ol className="ec-help-list">
+                <li>
+                  In the backend <code>.env</code>, set <code>ENABLE_REAL_PROVIDERS=true</code>,{" "}
+                  <code>OPENAI_API_KEY=…</code>, and <code>ANTHROPIC_API_KEY=…</code> (server-side only).
+                </li>
+                <li>Restart the backend.</li>
+                <li>Return here and use Refresh status.</li>
+              </ol>
+              <p className="ec-help">Do not enter API keys in this app; they are never sent to the browser.</p>
+            </details>
+            <div className="ec-real-providers-smoke">
+              <div className="ec-actions ec-actions-tight">
+                <button
+                  type="button"
+                  className="ec-btn ec-btn-secondary ec-btn-small"
+                  onClick={() => void loadProviderReadiness()}
+                  disabled={providerReadinessLoading || loading}
+                >
+                  Refresh status
+                </button>
+              </div>
+              <p className="ec-label ec-real-providers-smoke-label">Smoke test (no chat run is created)</p>
+              {REAL_EXTERNAL_PROVIDER_IDS.map((pid) => {
+                const entry = providerReadiness.providers.find((x) => x.provider_id === pid);
+                if (!entry) {
+                  return null;
+                }
+                return (
+                  <label key={pid} className="ec-confirm-check">
+                    <input
+                      type="checkbox"
+                      checked={realSmokeSelected.includes(pid)}
+                      onChange={() => toggleRealSmokeProvider(pid)}
+                      disabled={!entry.enabled || realSmokeLoading || loading}
+                    />
+                    <span>
+                      Test {entry.display_name}
+                      {!entry.enabled ? " (unavailable)" : ""}
+                    </span>
+                  </label>
+                );
+              })}
+              <label className="ec-confirm-check ec-real-providers-smoke-confirm">
+                <input
+                  type="checkbox"
+                  checked={realSmokeConfirm}
+                  onChange={(e) => setRealSmokeConfirm(e.target.checked)}
+                  disabled={realSmokeLoading || loading}
+                />
+                <span>I understand this will call the selected external AI providers.</span>
+              </label>
+              <div className="ec-actions">
+                <button
+                  type="button"
+                  className="ec-btn ec-btn-secondary"
+                  onClick={() => void onRealSmokeTest()}
+                  disabled={
+                    realSmokeLoading ||
+                    loading ||
+                    !realSmokeConfirm ||
+                    realSmokeSelected.length === 0 ||
+                    !providerReadiness.can_run_real_smoke
+                  }
+                >
+                  Test real providers
+                </button>
+              </div>
+              {realSmokeResults ? (
+                <ul className="ec-real-providers-smoke-results">
+                  {realSmokeResults.map((r) => (
+                    <li key={r.provider_id}>
+                      <strong>{r.display_name}</strong> — {r.status}
+                      {r.latency_ms != null ? ` · ${r.latency_ms} ms` : ""}
+                      {r.output ? <div className="ec-real-providers-smoke-out">{r.output.slice(0, 600)}</div> : null}
+                      {r.error ? <div className="ec-real-providers-smoke-err">{r.error}</div> : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          </>
+        ) : null}
+        {!providerReadinessLoading && !providerReadiness ? (
+          <p className="ec-muted">Could not load readiness. Check the API and tap Refresh status.</p>
+        ) : null}
       </div>
     </div>
   );

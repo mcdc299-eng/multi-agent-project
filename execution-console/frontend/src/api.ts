@@ -12,6 +12,8 @@ import type {
   ImplementationTaskResponse,
   ProviderCapability,
   ProviderPolicyResponse,
+  ProvidersReadinessResponse,
+  ProviderSmokeTestResponse,
   ProviderRole,
   ProviderRunRecord,
   ReframeResponse,
@@ -137,6 +139,22 @@ export function exportRunJson(runId: string): Promise<ExportJsonResponse> {
 
 export function listProviders(): Promise<ProviderCapability[]> {
   return getJson<ProviderCapability[]>("/providers");
+}
+
+export function fetchProviderReadiness(): Promise<ProvidersReadinessResponse> {
+  return getJson<ProvidersReadinessResponse>("/providers/readiness");
+}
+
+export function postProviderSmokeTest(input: {
+  selected_providers: string[];
+  message?: string | null;
+  external_provider_confirmation: boolean;
+}): Promise<ProviderSmokeTestResponse> {
+  return postJson<ProviderSmokeTestResponse>("/providers/smoke-test", {
+    selected_providers: input.selected_providers,
+    message: input.message ?? undefined,
+    external_provider_confirmation: input.external_provider_confirmation,
+  });
 }
 
 export function fetchProviderPolicy(
