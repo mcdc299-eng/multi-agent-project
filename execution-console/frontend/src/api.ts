@@ -4,6 +4,7 @@ import type {
   CompleteRunResponse,
   CompressionResponse,
   CompressedOutputType,
+  ConversationThreadResponse,
   ExportJsonResponse,
   ExportMarkdownResponse,
   FanoutResponse,
@@ -83,6 +84,24 @@ export function createRun(input: {
   sensitivity: Sensitivity;
 }): Promise<RunRecord> {
   return postJson<RunRecord>("/runs", input);
+}
+
+export function followUpRun(
+  parentRunId: string,
+  input: { message: string; run_type?: RunType; sensitivity?: Sensitivity },
+): Promise<RunRecord> {
+  const body: Record<string, unknown> = { message: input.message };
+  if (input.run_type !== undefined) {
+    body.run_type = input.run_type;
+  }
+  if (input.sensitivity !== undefined) {
+    body.sensitivity = input.sensitivity;
+  }
+  return postJson<RunRecord>(`/runs/${parentRunId}/follow-up`, body);
+}
+
+export function getConversationThread(runId: string): Promise<ConversationThreadResponse> {
+  return getJson<ConversationThreadResponse>(`/runs/${runId}/conversation-thread`);
 }
 
 export function listRuns(): Promise<RunRecord[]> {

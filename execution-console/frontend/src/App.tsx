@@ -7,9 +7,11 @@ import {
   exportRunMarkdown,
   fanoutRun,
   fetchProviderPolicy,
+  followUpRun,
   generatePersistedImplementationTask,
   getApiBaseUrl,
   getAuthStatus,
+  getConversationThread,
   listArtifacts,
   listProviderRuns,
   listProviders,
@@ -31,6 +33,7 @@ import type {
   AuthStatusResponse,
   ChatMode,
   CompressionResponse,
+  ConversationTurnBundle,
   ImplementationTarget,
   ImplementationTaskResponse,
   ProviderCapability,
@@ -215,6 +218,7 @@ export default function App() {
   const [agentPresetKey, setAgentPresetKey] = useState<string>("balanced");
   const [providerRoles, setProviderRoles] = useState<Record<string, ProviderRole>>({});
   const [providerRuns, setProviderRuns] = useState<ProviderRunRecord[]>([]);
+  const [conversationThread, setConversationThread] = useState<ConversationTurnBundle[] | null>(null);
   const [synthesis, setSynthesis] = useState<SynthesisResponse | null>(null);
   const [savedJointMarkdown, setSavedJointMarkdown] = useState<string | null>(null);
   const [providerPolicy, setProviderPolicy] = useState<ProviderPolicyResponse | null>(null);
@@ -253,6 +257,7 @@ export default function App() {
     setAgentPresetKey("balanced");
     setSelectedProviderIds([...DEFAULT_ROOM_PROVIDER_IDS]);
     setProviderRoles({});
+    setConversationThread(null);
   };
 
   const applyAgentPreset = (key: string) => {
@@ -272,12 +277,8 @@ export default function App() {
 
   const selectRun = async (run: RunRecord) => {
     setPendingAgentSend(false);
-    setCurrentRunId(run.id);
-    setChatMode(runTypeToChatMode(run.run_type));
-    setSensitivity(run.sensitivity);
     setAgentPresetKey("custom");
     setReframe(null);
-    setEditablePrompt(run.reframed_prompt ?? "");
     setProviderPolicy(null);
     setExportMarkdownText("");
     setExportJsonText("");
@@ -287,13 +288,34 @@ export default function App() {
     setSavedJointMarkdown(null);
     setError(null);
     try {
-      const [artifactList, pr] = await Promise.all([listArtifacts(run.id), listProviderRuns(run.id)]);
+      const thread = await getConversationThread(run.id);
+      const turns = thread.turns;
+      const latest = turns[turns.length - 1];
+      setConversationThread(turns);
+      setCurrentRunId(latest.run.id);
+      setChatMode(runTypeToChatMode(latest.run.run_type));
+      setSensitivity(latest.run.sensitivity);
+      setEditablePrompt(latest.run.reframed_prompt ?? "");
+      setProviderRuns(latest.provider_runs);
+      const artifactList = await listArtifacts(latest.run.id);
       setArtifacts(artifactList);
-      setProviderRuns(pr);
       const synArt = artifactList.find((a) => a.artifact_type === "synthesis_summary");
       setSavedJointMarkdown(synArt?.content_markdown ?? null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load this chat");
+    } catch {
+      setConversationThread(null);
+      setCurrentRunId(run.id);
+      setChatMode(runTypeToChatMode(run.run_type));
+      setSensitivity(run.sensitivity);
+      setEditablePrompt(run.reframed_prompt ?? "");
+      try {
+        const [artifactList, pr] = await Promise.all([listArtifacts(run.id), listProviderRuns(run.id)]);
+        setArtifacts(artifactList);
+        setProviderRuns(pr);
+        const synArt = artifactList.find((a) => a.artifact_type === "synthesis_summary");
+        setSavedJointMarkdown(synArt?.content_markdown ?? null);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to load this chat");
+      }
     }
   };
 
@@ -359,6 +381,16 @@ export default function App() {
       setSynthesis(null);
       setSavedJointMarkdown(null);
     }
+    try {
+      const threadAfter = await getConversationThread(runId);
+      setConversationThread(threadAfter.turns);
+      const last = threadAfter.turns[threadAfter.turns.length - 1];
+      if (last.run.id === runId) {
+        setProviderRuns(last.provider_runs);
+      }
+    } catch {
+      /* ignore thread refresh errors */
+    }
     setPendingAgentSend(false);
     return true;
   };
@@ -407,11 +439,27 @@ export default function App() {
     setSynthesis(null);
     setSavedJointMarkdown(null);
     try {
-      const run = await createRun({
-        raw_ask: message,
-        run_type: mapChatModeToRunType(chatMode),
-        sensitivity,
-      });
+      let run: RunRecord;
+      if (currentRunId) {
+        let parentId = currentRunId;
+        try {
+          const thread = await getConversationThread(currentRunId);
+          parentId = thread.turns[thread.turns.length - 1].run.id;
+        } catch {
+          parentId = currentRunId;
+        }
+        run = await followUpRun(parentId, {
+          message,
+          run_type: mapChatModeToRunType(chatMode),
+          sensitivity,
+        });
+      } else {
+        run = await createRun({
+          raw_ask: message,
+          run_type: mapChatModeToRunType(chatMode),
+          sensitivity,
+        });
+      }
       setCurrentRunId(run.id);
       setProviderRuns([]);
       setImplementationTask(null);
@@ -419,6 +467,12 @@ export default function App() {
       setExportMarkdownText("");
       setExportJsonText("");
       setArtifacts([]);
+      try {
+        const threadFresh = await getConversationThread(run.id);
+        setConversationThread(threadFresh.turns);
+      } catch {
+        /* thread loads after fanout */
+      }
 
       const reframed = await reframeRun(run.id);
       setReframe(reframed);
@@ -465,6 +519,12 @@ export default function App() {
       setSavedJointMarkdown(null);
       const artifactList = await listArtifacts(currentRunId);
       setArtifacts(artifactList);
+      try {
+        const t = await getConversationThread(currentRunId);
+        setConversationThread(t.turns);
+      } catch {
+        /* ignore */
+      }
       await refreshRuns();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create joint recommendation");
@@ -659,6 +719,23 @@ export default function App() {
   };
 
   const currentRun = currentRunId ? runs.find((r) => r.id === currentRunId) : undefined;
+  const activeConversationId =
+    conversationThread?.[0]?.run.conversation_id ??
+    currentRun?.conversation_id ??
+    currentRunId ??
+    undefined;
+  const sidebarRunIsActive = (run: RunRecord) =>
+    run.id === currentRunId ||
+    (!!activeConversationId &&
+      (run.conversation_id === activeConversationId || run.id === activeConversationId));
+
+  const displayTurns: ConversationTurnBundle[] =
+    conversationThread && conversationThread.length > 0
+      ? conversationThread
+      : currentRunId && currentRun
+        ? [{ run: currentRun, provider_runs: providerRuns }]
+        : [];
+
   const selectedAgentCount = selectedProviderIds.length;
   const presetLabel =
     agentPresetKey === "custom"
@@ -954,7 +1031,7 @@ export default function App() {
               <button
                 type="button"
                 key={run.id}
-                className={`ec-sidebar-chat-item ${run.id === currentRunId ? "is-active" : ""}`}
+                className={`ec-sidebar-chat-item ${sidebarRunIsActive(run) ? "is-active" : ""}`}
                 onClick={() => void selectRun(run)}
               >
                 <span className="ec-sidebar-chat-preview">{runPreview(run)}</span>
@@ -1013,114 +1090,132 @@ export default function App() {
               </div>
             ) : (
               <div className="ec-conversation-col">
-                <article className="ec-msg ec-msg-user">
-                  <div className="ec-msg-label">You</div>
-                  <div className="ec-msg-body">{currentRun?.raw_ask ?? "…"}</div>
-                </article>
-
-                {providerRuns.length === 0 ? (
-                  <p className="ec-muted ec-conversation-wait">Waiting for replies…</p>
-                ) : (
-                  providerRuns.map((pr) => {
-                    const name = providerDisplayName(pr.provider_id);
-                    const isErr = pr.status === "error" || (pr.error && !pr.output);
-                    return (
-                      <article key={pr.id} className={`ec-participant ${isErr ? "is-error" : ""}`}>
-                        <div className="ec-participant-head">
-                          <span className="ec-participant-name">{name}</span>
-                          {!isErr && pr.output ? (
-                            <CopyButton label="text" text={pr.output} onError={setError} className="ec-btn ec-btn-ghost ec-btn-tiny" />
-                          ) : null}
-                        </div>
-                        {isErr ? (
-                          <p className="ec-participant-error">
-                            {pr.error ? agentFriendlyError(name, pr.error) : `${name} had an issue.`}
-                          </p>
-                        ) : (
-                          <div className="ec-participant-body">{pr.output}</div>
-                        )}
-                        {isErr && pr.error ? (
-                          <details className="ec-participant-details">
-                            <summary>Details</summary>
-                            <pre className="ec-msg-pre ec-msg-pre-tight">{pr.error}</pre>
-                          </details>
-                        ) : null}
-                        {!isErr && pr.output ? (
-                          <details className="ec-participant-details">
-                            <summary>Details</summary>
-                            <p className="ec-participant-meta">
-                              {[pr.provider_role ? `Role: ${pr.provider_role}` : "", pr.model ? `Model: ${pr.model}` : "", pr.latency_ms != null ? `${pr.latency_ms} ms` : "", pr.status ? `Status: ${pr.status}` : ""]
-                                .filter(Boolean)
-                                .join(" · ") || "No extra metadata."}
-                            </p>
-                          </details>
-                        ) : null}
+                {displayTurns.map((bundle, turnIdx) => {
+                  const isLastTurn = turnIdx === displayTurns.length - 1;
+                  const prs = bundle.provider_runs;
+                  return (
+                    <div key={bundle.run.id} className="ec-conversation-turn">
+                      <article className="ec-msg ec-msg-user">
+                        <div className="ec-msg-label">You</div>
+                        <div className="ec-msg-body">{bundle.run.raw_ask}</div>
                       </article>
-                    );
-                  })
-                )}
-
-                <section className="ec-joint-simple">
-                  <div className="ec-joint-role">Joint recommendation</div>
-                  {synthesis ? (
-                    <>
-                      <div className="ec-joint-main">{synthesis.best_answer}</div>
-                      <details className="ec-joint-fold">
-                        <summary>Key reasons</summary>
-                        <div className="ec-joint-text">{synthesis.why}</div>
-                        {synthesis.missing_assumptions ? (
-                          <div className="ec-joint-text">{synthesis.missing_assumptions}</div>
-                        ) : null}
-                      </details>
-                      <details className="ec-joint-fold">
-                        <summary>Disagreements &amp; caveats</summary>
-                        <div className="ec-joint-text">{synthesis.important_disagreements}</div>
-                        <div className="ec-joint-text">{synthesis.risk}</div>
-                      </details>
-                      <div className="ec-joint-next">
-                        <span className="ec-joint-next-label">Next step</span>
-                        <div className="ec-joint-text">{synthesis.best_next_action}</div>
-                      </div>
-                      <details className="ec-joint-fold">
-                        <summary>Technical</summary>
-                        <p className="ec-muted">
-                          {synthesis.confidence} · {synthesis.evidence_quality}
-                        </p>
-                      </details>
-                      <CopyButton
-                        label="recommendation"
-                        text={[
-                          synthesis.best_answer,
-                          synthesis.why,
-                          synthesis.important_disagreements,
-                          synthesis.missing_assumptions,
-                          synthesis.risk,
-                          synthesis.best_next_action,
-                        ].join("\n\n")}
-                        onError={setError}
-                        className="ec-btn ec-btn-ghost ec-btn-tiny"
-                      />
-                    </>
-                  ) : savedJointMarkdown ? (
-                    <pre className="ec-msg-pre ec-msg-pre-plain">{savedJointMarkdown}</pre>
-                  ) : (
-                    <p className="ec-muted ec-joint-empty">No joint recommendation yet.</p>
-                  )}
-                  <button
-                    type="button"
-                    className="ec-btn ec-btn-secondary ec-btn-confer"
-                    onClick={onConferOnRecommendation}
-                    disabled={
-                      loading ||
-                      !currentRunId ||
-                      !providerRuns.some(
-                        (r) => (r.status === "success" || r.status === "ok") && r.output,
-                      )
-                    }
-                  >
-                    Ask agents to confer
-                  </button>
-                </section>
+                      {prs.length === 0 ? (
+                        isLastTurn ? (
+                          <p className="ec-muted ec-conversation-wait">Waiting for replies…</p>
+                        ) : null
+                      ) : (
+                        prs.map((pr) => {
+                          const name = providerDisplayName(pr.provider_id);
+                          const isErr = pr.status === "error" || (pr.error && !pr.output);
+                          return (
+                            <article key={pr.id} className={`ec-participant ${isErr ? "is-error" : ""}`}>
+                              <div className="ec-participant-head">
+                                <span className="ec-participant-name">{name}</span>
+                                {!isErr && pr.output ? (
+                                  <CopyButton
+                                    label="text"
+                                    text={pr.output}
+                                    onError={setError}
+                                    className="ec-btn ec-btn-ghost ec-btn-tiny"
+                                  />
+                                ) : null}
+                              </div>
+                              {isErr ? (
+                                <p className="ec-participant-error">
+                                  {pr.error ? agentFriendlyError(name, pr.error) : `${name} had an issue.`}
+                                </p>
+                              ) : (
+                                <div className="ec-participant-body">{pr.output}</div>
+                              )}
+                              {isErr && pr.error ? (
+                                <details className="ec-participant-details">
+                                  <summary>Details</summary>
+                                  <pre className="ec-msg-pre ec-msg-pre-tight">{pr.error}</pre>
+                                </details>
+                              ) : null}
+                              {!isErr && pr.output ? (
+                                <details className="ec-participant-details">
+                                  <summary>Details</summary>
+                                  <p className="ec-participant-meta">
+                                    {[
+                                      pr.provider_role ? `Role: ${pr.provider_role}` : "",
+                                      pr.model ? `Model: ${pr.model}` : "",
+                                      pr.latency_ms != null ? `${pr.latency_ms} ms` : "",
+                                      pr.status ? `Status: ${pr.status}` : "",
+                                    ]
+                                      .filter(Boolean)
+                                      .join(" · ") || "No extra metadata."}
+                                  </p>
+                                </details>
+                              ) : null}
+                            </article>
+                          );
+                        })
+                      )}
+                      {isLastTurn ? (
+                        <section className="ec-joint-simple">
+                          <div className="ec-joint-role">Joint recommendation</div>
+                          {synthesis ? (
+                            <>
+                              <div className="ec-joint-main">{synthesis.best_answer}</div>
+                              <details className="ec-joint-fold">
+                                <summary>Key reasons</summary>
+                                <div className="ec-joint-text">{synthesis.why}</div>
+                                {synthesis.missing_assumptions ? (
+                                  <div className="ec-joint-text">{synthesis.missing_assumptions}</div>
+                                ) : null}
+                              </details>
+                              <details className="ec-joint-fold">
+                                <summary>Disagreements &amp; caveats</summary>
+                                <div className="ec-joint-text">{synthesis.important_disagreements}</div>
+                                <div className="ec-joint-text">{synthesis.risk}</div>
+                              </details>
+                              <div className="ec-joint-next">
+                                <span className="ec-joint-next-label">Next step</span>
+                                <div className="ec-joint-text">{synthesis.best_next_action}</div>
+                              </div>
+                              <details className="ec-joint-fold">
+                                <summary>Technical</summary>
+                                <p className="ec-muted">
+                                  {synthesis.confidence} · {synthesis.evidence_quality}
+                                </p>
+                              </details>
+                              <CopyButton
+                                label="recommendation"
+                                text={[
+                                  synthesis.best_answer,
+                                  synthesis.why,
+                                  synthesis.important_disagreements,
+                                  synthesis.missing_assumptions,
+                                  synthesis.risk,
+                                  synthesis.best_next_action,
+                                ].join("\n\n")}
+                                onError={setError}
+                                className="ec-btn ec-btn-ghost ec-btn-tiny"
+                              />
+                            </>
+                          ) : savedJointMarkdown ? (
+                            <pre className="ec-msg-pre ec-msg-pre-plain">{savedJointMarkdown}</pre>
+                          ) : (
+                            <p className="ec-muted ec-joint-empty">No joint recommendation yet.</p>
+                          )}
+                          <button
+                            type="button"
+                            className="ec-btn ec-btn-secondary ec-btn-confer"
+                            onClick={onConferOnRecommendation}
+                            disabled={
+                              loading ||
+                              !currentRunId ||
+                              !prs.some((r) => (r.status === "success" || r.status === "ok") && r.output)
+                            }
+                          >
+                            Ask agents to confer
+                          </button>
+                        </section>
+                      ) : null}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

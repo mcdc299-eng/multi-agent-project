@@ -22,13 +22,13 @@ Slices 1-8 are implemented and coherent:
 
 ## End-to-end workflow
 
-**Chat-first (primary UI):** send message → create run → internal reframe → provider fanout → optional **joint recommendation** (synthesize). Recent chats = run list.
+**Chat-first (primary UI):** send message → create run (or **`POST /runs/{id}/follow-up`** when a chat is active) → internal reframe → provider fanout (with **bounded** prior-turn context, no reframe leakage) → optional **joint recommendation** (synthesize). Recent chats = run list; the main column can show **multiple turns** in the same `conversation_id`. **New chat** clears the active run and starts a fresh conversation id.
 
 **Advanced (still in API + UI):** compression, implementation task, run review/complete, exports—unchanged endpoints, collapsed under **Advanced** in the frontend.
 
 Legacy numbered workflow (still valid at the API level):
 
-1. Create run (`POST /runs`) with run type + sensitivity.
+1. Create run (`POST /runs`) with run type + sensitivity, or append a turn with `POST /runs/{id}/follow-up` (then reframe/fanout on the **new** run id).
 2. Reframe (`POST /runs/{id}/reframe`).
 3. Select providers in UI.
 4. Policy check (`POST /runs/{id}/provider-policy`), including confirmation requirements.
@@ -45,8 +45,7 @@ Legacy numbered workflow (still valid at the API level):
 ### `pytest`
 
 ```text
-........................................................                 [100%]
-56 passed in 4.82s
+77 passed (conversation continuity + existing suite)
 ```
 
 ### `python scripts\verify_backend.py`

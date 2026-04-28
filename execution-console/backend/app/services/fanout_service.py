@@ -6,6 +6,7 @@ from app.models import FanoutRequest, FanoutResponse, ProviderRole
 from app.providers.registry import get_provider
 from app.services.provider_policy import evaluate_single_provider_policy
 from app.services.provider_run_store import save_provider_run
+from app.services.conversation_context import build_fanout_user_prompt
 from app.services.run_store import get_run
 
 _DEFAULT_ROLES: dict[str, ProviderRole] = {
@@ -48,8 +49,8 @@ def _normalize_adapter_error(message: str | None) -> str:
 
 async def execute_fanout(run_id: str, payload: FanoutRequest) -> FanoutResponse:
     run = get_run(run_id)
-    # Chat-first: agents answer the user's natural message. Reframes stay stored for Advanced/export only.
-    prompt = (run.raw_ask or "").strip()
+    # Chat-first: bounded prior turns + current raw message. Reframes stay off the provider wire.
+    prompt = build_fanout_user_prompt(run_id, (run.raw_ask or "").strip())
     role_map = payload.provider_roles or {}
     records = []
 

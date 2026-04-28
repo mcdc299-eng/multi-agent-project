@@ -14,6 +14,7 @@ Implemented through **Slice 11** (stack) plus ongoing UX direction above:
 - **Slice 8:** **Run review and decision records**—every run can be **completed** (or **deferred**) with an explicit `compressed_output_type` in `{ decision, implementation_task, experiment, artifact, behavior_change, defer_with_reason }`. `GET /runs/{id}/review` surfaces a deterministic checklist; `POST /runs/{id}/complete` persists a **decision record**, updates **completion_status** (`completed` or `deferred` for `defer_with_reason`), and creates a **`decision_record` artifact**. Exports include decision records and completion fields. Completion is terminal for MVP: re-completing a closed run returns **409 Conflict** (future slices may add explicit reopen/revision).
 - **Slice 10:** **Single-user authentication gate** for private VPS/public-domain testing. Auth is off by default for local development (`EXECUTION_CONSOLE_AUTH_ENABLED=false`). When enabled, protected endpoints require login via HttpOnly signed session cookie (`/auth/login`, `/auth/logout`, `/auth/status`).
 - **Slice 11:** **Deployment readiness without deploying**: production env template, Docker/compose examples, deployment checklist, risk audit, backup/restore guidance, and preflight/smoke runbook docs.
+- **Conversation continuity (lightweight):** the UI keeps an **active chat**—follow-up messages use `POST /runs/{run_id}/follow-up` so each turn is still a **run** in SQLite, linked by optional `parent_run_id` and shared `conversation_id`. Fanout builds a **bounded** “Conversation so far” block from prior turns (user `raw_ask` and truncated agent text only—**no** internal reframe wrapper, run ids, or provider ids in that prompt). **New chat** starts a fresh thread. Full conversation tables or multi-run export may come later.
 - **Mock providers** remain the default for tests and for `ENABLE_REAL_PROVIDERS=false`. Default **chat** mocks (**Generalist**, **Critic**, **Recommender**) give deterministic, topic-shaped placeholder answers; **development scaffold** mocks remain for regression tests. True shopping or domain truth needs **real providers** (and future search), not mocks.
 
 Still excluded: Gemini, Perplexity, Grok, Copilot APIs, LibreChat/Open WebUI, browser automation, multi-user enterprise auth, and production-hardening/public rollout.
@@ -79,6 +80,8 @@ Optional helpers: `execution-console\scripts\run_backend_lan.ps1` and `run_front
 - `GET /runs/{run_id}/review` — run review (recommended completion type, missing items)
 - `POST /runs/{run_id}/decision-records` / `GET .../decision-records` — decision record CRUD (persisted)
 - `POST /runs/{run_id}/complete` — complete or defer run + decision artifact
+- `POST /runs/{run_id}/follow-up` — create the next turn in the same conversation (client then calls reframe / fanout as today)
+- `GET /runs/{run_id}/conversation-thread` — ordered turns (run + provider_runs) for the same `conversation_id`
 - `POST /runs/{run_id}/fanout` — persists `provider_runs` (`status`: `success` or `error`; policy-blocked externals use `external_provider_blocked:` errors)
 - `POST /runs/{run_id}/synthesize` — **joint recommendation** (agents confer) in the chat UI
 - Plus reframe, compress, implementation-task, artifacts, exports (see `execution-console/README.md`)

@@ -12,6 +12,14 @@ def _prompt_fingerprint(prompt: str) -> str:
     return hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:12]
 
 
+def extract_current_user_message(prompt: str) -> str:
+    """When fanout sends wrapped context, classify and quote only the latest user line."""
+    marker = "\n\nCurrent user message:\n"
+    if marker in prompt:
+        return prompt.split(marker, 1)[-1].strip()
+    return (prompt or "").strip()
+
+
 def extract_user_question(prompt: str) -> str:
     """
     Strip internal execution-console reframe wrappers so mocks answer the user's real ask.
@@ -43,7 +51,7 @@ def extract_user_question(prompt: str) -> str:
 
 def classify_mock_prompt(prompt: str) -> str:
     """Deterministic topic bucket for mock replies and synthesis (no ML, no network)."""
-    p = extract_user_question(prompt).lower()
+    p = extract_user_question(extract_current_user_message(prompt)).lower()
     has_currency = bool(re.search(r"[\$£€]", p)) or "usd" in p or "gbp" in p or "eur" in p
     has_price_phrase = any(
         x in p for x in ("under ", "below ", "less than ", "budget", "price", "costs ", " dollars", " bucks")
@@ -150,7 +158,7 @@ class MockGeneralistProvider(MockProviderBase):
     def _format_output(self, prompt: str, role: ProviderRole, fingerprint: str) -> str:
         _ = role, fingerprint
         bucket = classify_mock_prompt(prompt)
-        clip = _clip_prompt(extract_user_question(prompt), 200)
+        clip = _clip_prompt(extract_user_question(extract_current_user_message(prompt)), 200)
         if bucket == "shopping":
             return "\n".join(
                 [
@@ -209,7 +217,7 @@ class MockCriticProvider(MockProviderBase):
     def _format_output(self, prompt: str, role: ProviderRole, fingerprint: str) -> str:
         _ = role, fingerprint
         bucket = classify_mock_prompt(prompt)
-        clip = _clip_prompt(extract_user_question(prompt), 200)
+        clip = _clip_prompt(extract_user_question(extract_current_user_message(prompt)), 200)
         if bucket == "shopping":
             return "\n".join(
                 [
@@ -273,7 +281,7 @@ class MockRecommenderProvider(MockProviderBase):
     def _format_output(self, prompt: str, role: ProviderRole, fingerprint: str) -> str:
         _ = role, fingerprint
         bucket = classify_mock_prompt(prompt)
-        clip = _clip_prompt(extract_user_question(prompt), 200)
+        clip = _clip_prompt(extract_user_question(extract_current_user_message(prompt)), 200)
         if bucket == "shopping":
             return "\n".join(
                 [

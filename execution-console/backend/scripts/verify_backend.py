@@ -272,6 +272,46 @@ def main() -> int:
                     detail=f"status={json_export.status_code}, body={json_export.text}",
                 )
 
+                root_conv = create_run.json().get("conversation_id") or run_id
+                fu = client.post(
+                    f"/runs/{run_id}/follow-up",
+                    json={"message": "Follow-up: I travel often and need long battery life."},
+                )
+                fu_body = fu.json() if fu.status_code == 200 else {}
+                fu_id = fu_body.get("id") or ""
+                fu_out = ""
+                if fu.status_code == 200:
+                    fu_fan = client.post(
+                        f"/runs/{fu_id}/fanout",
+                        json={
+                            "selected_providers": ["mock_generalist"],
+                            "provider_roles": {"mock_generalist": "researcher"},
+                        },
+                    )
+                    if fu_fan.status_code == 200:
+                        prs = fu_fan.json().get("provider_runs") or []
+                        fu_out = (prs[0].get("output") or "").lower() if prs else ""
+                ok &= _check(
+                    "POST /runs/{run_id}/follow-up and fanout with continuity",
+                    fu.status_code == 200
+                    and bool(fu_id)
+                    and fu_body.get("parent_run_id") == run_id
+                    and fu_body.get("conversation_id") == root_conv
+                    and "travel" in fu_out
+                    and "battery" in fu_out
+                    and "run type:" not in fu_out
+                    and "reframe this ask" not in fu_out,
+                    detail=f"status={fu.status_code}, body={fu.text}",
+                )
+                th = client.get(f"/runs/{fu_id}/conversation-thread") if fu_id else None
+                th_json = th.json() if th and th.status_code == 200 else {}
+                ok &= _check(
+                    "GET /runs/{id}/conversation-thread",
+                    (th.status_code == 200 if th else False)
+                    and len(th_json.get("turns", [])) == 2,
+                    detail=f"status={th.status_code if th else 0}, body={th.text if th else ''}",
+                )
+
                 sens_create = client.post(
                     "/runs",
                     json={

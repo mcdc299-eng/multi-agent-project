@@ -35,6 +35,18 @@ def _migrate_runs_table(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE runs ADD COLUMN completion_status TEXT DEFAULT 'open'")
     if "completed_at" not in cols:
         conn.execute("ALTER TABLE runs ADD COLUMN completed_at TEXT")
+    if "parent_run_id" not in cols:
+        conn.execute("ALTER TABLE runs ADD COLUMN parent_run_id TEXT")
+    if "conversation_id" not in cols:
+        conn.execute("ALTER TABLE runs ADD COLUMN conversation_id TEXT")
+    # One-turn runs become single-run threads; new chats set conversation_id on insert.
+    conn.execute(
+        """
+        UPDATE runs
+        SET conversation_id = id
+        WHERE conversation_id IS NULL OR TRIM(COALESCE(conversation_id, '')) = ''
+        """
+    )
 
 
 def initialize_database() -> None:
@@ -55,7 +67,9 @@ def initialize_database() -> None:
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
                 completion_status TEXT NOT NULL DEFAULT 'open',
-                completed_at TEXT
+                completed_at TEXT,
+                parent_run_id TEXT,
+                conversation_id TEXT
             )
             """
         )

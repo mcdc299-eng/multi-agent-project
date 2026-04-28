@@ -385,6 +385,18 @@ body {
   outline-offset: 2px;
 }
 
+.ec-conversation-turn {
+  margin-bottom: 1.75rem;
+  padding-bottom: 1.25rem;
+  border-bottom: 1px solid var(--ec-border);
+}
+
+.ec-conversation-turn:last-child {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
 .ec-conversation-col {
   max-width: 720px;
   margin: 0 auto;

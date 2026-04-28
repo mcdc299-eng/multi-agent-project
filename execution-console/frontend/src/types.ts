@@ -67,6 +67,8 @@ export interface RunRecord {
   raw_ask: string;
   run_type: RunType;
   sensitivity: Sensitivity;
+  parent_run_id?: string | null;
+  conversation_id?: string | null;
   reframed_prompt: string | null;
   compressed_output_type: CompressedOutputType | null;
   compression_summary: string | null;
@@ -182,6 +184,15 @@ export interface ProviderRunRecord {
   latency_ms: number | null;
   estimated_cost_usd: number | null;
   created_at: string;
+}
+
+export interface ConversationTurnBundle {
+  run: RunRecord;
+  provider_runs: ProviderRunRecord[];
+}
+
+export interface ConversationThreadResponse {
+  turns: ConversationTurnBundle[];
 }
 
 export interface RunReviewResponse {

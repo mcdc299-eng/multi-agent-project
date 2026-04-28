@@ -14,7 +14,9 @@ from app.models import (
     CompressRunResponse,
     CreateArtifactRequest,
     CreateDecisionRecordRequest,
+    CreateFollowUpRunRequest,
     CreateRunRequest,
+    ConversationThreadResponse,
     DecisionRecord,
     ExportJsonResponse,
     ExportMarkdownResponse,
@@ -46,9 +48,11 @@ from app.services.prompt_reframer import reframe_prompt
 from app.services.provider_run_store import list_provider_runs
 from app.services.run_store import (
     create_artifact,
+    create_follow_up_run,
     create_run,
     export_run_json,
     export_run_markdown,
+    get_conversation_thread,
     get_run,
     list_artifacts,
     list_runs,
@@ -213,6 +217,16 @@ def runs_compress(payload: CompressRunRequest) -> CompressRunResponse:
 @app.post("/runs", response_model=RunRecord)
 def runs_create(payload: CreateRunRequest) -> RunRecord:
     return create_run(payload.raw_ask, payload.run_type, payload.sensitivity)
+
+
+@app.post("/runs/{run_id}/follow-up", response_model=RunRecord)
+def runs_follow_up(run_id: str, payload: CreateFollowUpRunRequest) -> RunRecord:
+    return create_follow_up_run(run_id, payload.message, payload.run_type, payload.sensitivity)
+
+
+@app.get("/runs/{run_id}/conversation-thread", response_model=ConversationThreadResponse)
+def runs_conversation_thread(run_id: str) -> ConversationThreadResponse:
+    return get_conversation_thread(run_id)
 
 
 @app.get("/runs", response_model=list[RunRecord])

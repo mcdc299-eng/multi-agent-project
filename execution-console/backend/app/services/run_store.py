@@ -11,6 +11,8 @@ from app.models import (
     ArtifactType,
     CompletionStatus,
     CompressRunResponse,
+    ConversationThreadResponse,
+    ConversationTurnBundle,
     ExportJsonResponse,
     ExportMarkdownResponse,
     ImplementationTarget,
@@ -42,14 +44,83 @@ def create_run(raw_ask: str, run_type: RunType, sensitivity: Sensitivity) -> Run
         conn.execute(
             """
             INSERT INTO runs (
-                id, raw_ask, run_type, sensitivity, created_at, updated_at, completion_status
-            ) VALUES (?, ?, ?, ?, ?, ?, 'open')
+                id, raw_ask, run_type, sensitivity, created_at, updated_at, completion_status,
+                parent_run_id, conversation_id
+            ) VALUES (?, ?, ?, ?, ?, ?, 'open', NULL, ?)
             """,
-            (run_id, raw_ask, run_type, sensitivity, now, now),
+            (run_id, raw_ask, run_type, sensitivity, now, now, run_id),
         )
         conn.commit()
         row = conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
     return _row_to_run(row)
+
+
+def create_follow_up_run(
+    parent_id: str,
+    message: str,
+    run_type: RunType | None,
+    sensitivity: Sensitivity | None,
+) -> RunRecord:
+    parent = get_run(parent_id)
+    now = _now_iso()
+    run_id = str(uuid4())
+    conv_id = parent.conversation_id or parent.id
+    rt: RunType = run_type or parent.run_type
+    sens: Sensitivity = sensitivity or parent.sensitivity
+    with get_connection() as conn:
+        if parent.conversation_id is None:
+            conn.execute(
+                "UPDATE runs SET conversation_id = ?, updated_at = ? WHERE id = ?",
+                (parent.id, now, parent.id),
+            )
+        conn.execute(
+            """
+            INSERT INTO runs (
+                id, raw_ask, run_type, sensitivity, created_at, updated_at, completion_status,
+                parent_run_id, conversation_id
+            ) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?)
+            """,
+            (run_id, message, rt, sens, now, now, parent_id, conv_id),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+    return _row_to_run(row)
+
+
+def list_conversation_turns(run_id: str) -> list[RunRecord]:
+    run = get_run(run_id)
+    cid = run.conversation_id
+    if not cid:
+        return [run]
+    with get_connection() as conn:
+        rows = conn.execute(
+            "SELECT * FROM runs WHERE conversation_id = ? ORDER BY created_at ASC",
+            (cid,),
+        ).fetchall()
+    return [_row_to_run(row) for row in rows]
+
+
+def list_prior_runs_in_conversation(current: RunRecord, limit: int) -> list[RunRecord]:
+    """Linear thread: walk parent_run_id so ordering does not depend on timestamp string compare."""
+    if limit <= 0:
+        return []
+    out: list[RunRecord] = []
+    rid = current.parent_run_id
+    while rid and len(out) < limit:
+        p = get_run(rid)
+        out.append(p)
+        rid = p.parent_run_id
+    return list(reversed(out))
+
+
+def get_conversation_thread(run_id: str) -> ConversationThreadResponse:
+    from app.services.provider_run_store import list_provider_runs
+
+    turns = list_conversation_turns(run_id)
+    bundles = [
+        ConversationTurnBundle(run=r, provider_runs=list_provider_runs(r.id)) for r in turns
+    ]
+    return ConversationThreadResponse(turns=bundles)
 
 
 def get_run(run_id: str) -> RunRecord:

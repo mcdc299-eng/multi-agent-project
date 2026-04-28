@@ -17,7 +17,8 @@
 - **Slice 11 deployment readiness (no deploy):** adds VPS/Coolify deployment checklist, production env template, reverse-proxy assumptions, Docker/compose examples, SQLite backup guidance, and deployment risk audit docs.
 - **Slice 11 UI polish:** desktop/mobile frontend layout refreshed with clearer workflow steps, improved provider/run cards, stronger status/warning visuals, and consistent controls. No backend behavior, provider policy, or security model changes.
 - **Chat-first recenter:** main UX is **Multi-Agent Chat**; execution/decision/export tools are **Advanced** only (see root `README.md` and `docs/PRODUCT_SPEC.md`).
-- **Conversational shell UI:** sidebar (new chat + history), centered conversation column, sticky bottom composer with agent presets and collapsible agent settings; **Advanced tools** collapsed separately. No backend behavior change.
+- **Conversational shell UI:** sidebar (new chat + history), centered conversation column, sticky bottom composer with agent presets and collapsible agent settings; **Advanced tools** collapsed separately.
+- **Conversation continuity:** while each message is still stored as a **run**, the main composer sends **`POST /runs/{id}/follow-up`** when a chat is active so agents receive bounded prior context on fanout. **`GET /runs/{id}/conversation-thread`** drives multi-turn display in the main column. **New chat** clears the active run and starts a new `conversation_id`. Internal reframe text is not injected into normal fanout prompts.
 - **Ops preflight endpoint:** `GET /ops/preflight` reports quick readiness checks for VPS trial (auth/cookie/CORS posture) without making external calls.
 
 ## Database
@@ -151,6 +152,22 @@ Response entries include `configured`, `enabled`, and `disabled_reason` (no key 
 $runId = "YOUR_RUN_ID"
 $body = @{ selected_providers = @("mock_architect", "openai_responses") } | ConvertTo-Json
 Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8000/runs/$runId/provider-policy" -ContentType "application/json" -Body $body
+```
+
+### Follow-up turn (same conversation)
+
+```powershell
+$parentRunId = "YOUR_RUN_ID"
+$body = @{ message = "Follow-up question here" } | ConvertTo-Json
+Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8000/runs/$parentRunId/follow-up" -ContentType "application/json" -Body $body
+```
+
+Then call `reframe` and `fanout` on the **returned** run id as usual.
+
+### Conversation thread
+
+```powershell
+Invoke-RestMethod -Method GET -Uri "http://127.0.0.1:8000/runs/$runId/conversation-thread"
 ```
 
 ### Fanout (mock example)

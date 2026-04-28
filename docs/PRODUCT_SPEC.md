@@ -10,7 +10,7 @@ Build a **local-first Multi-Agent Chat**: one place to talk to several AI agents
 2. The user selects **which agents** (providers) respond.
 3. Selected agents answer **in one thread**.
 4. The user can ask the system to **confer** (merge successful replies into a **joint recommendation**).
-5. **Conversation history** is persisted as **runs** (each message flow is a run; history is the list of runs).
+5. **Conversation history** is persisted as **runs** (each user turn is still a run). **Follow-up** messages link runs with `parent_run_id` and a shared `conversation_id` so the product feels like one chat while avoiding a full conversation-schema redesign for MVP.
 
 **MVP success** means a user can chat with multiple agents and receive a **joint recommendation** when they want it, with **sensitivity-aware** rules for external providers.
 
@@ -27,10 +27,13 @@ The codebase also includes **execution-oriented utilities** (compression, implem
 5. **No secrets in the browser:** API keys stay on the server only.
 6. **Disagreement surfaced:** Joint recommendation includes **important disagreements** and **missing assumptions** where the backend provides them.
 
-## Run model (unchanged technically)
+## Run model (MVP)
 
 - Each **run** stores `raw_ask`, optional `reframed_prompt`, **provider runs**, optional **synthesis** artifact, **artifacts**, and **completion** metadata.
-- **Run completion (decision records)** remains an **advanced** closure step for operators who want an explicit record—not required for casual chat.
+- **Continuity:** optional `parent_run_id` and `conversation_id` link turns. New chats get a fresh `conversation_id`; follow-ups share the parent’s conversation id. Fanout uses a **bounded** text summary of prior turns (prior user messages and truncated agent outputs)—not the internal reframe blob, and not run or provider identifiers in that user-facing prompt bundle.
+- **Run completion (decision records)** remains an **advanced** closure step per run—not required for casual chat. Exports remain **per-run**; run JSON may include `conversation_id` for correlation.
+
+Future slices may add first-class conversation tables and multi-turn export without changing the core “run as turn” persistence approach.
 
 ## Run completion (advanced)
 
@@ -51,4 +54,4 @@ The **frontend** presents the above as **chat first**, **advanced second**.
 
 ## Default mock agents (placeholder quality)
 
-Out of the box, **local mock providers** let anyone try the product without API keys. The default trio (**Generalist**, **Critic**, **Recommender**) responds in plain language tied to the user’s question (e.g. product trade-offs, missing constraints, a decision framework). **Provider fanout uses the user’s raw message** so chat stays natural; the **reframed prompt** remains available under **Advanced** as a structured internal artifact, not as the default text sent to agents. They do **not** browse the web or return live prices. Separate **development scaffold** mocks keep deterministic repo-style text for tests. Credible recommendations for real purchases or proprietary contexts still require **enabled real providers** (and, in future slices, optional search).
+Out of the box, **local mock providers** let anyone try the product without API keys. The default trio (**Generalist**, **Critic**, **Recommender**) responds in plain language tied to the user’s question (e.g. product trade-offs, missing constraints, a decision framework). **Provider fanout** uses the user’s raw message, and for follow-ups a **Conversation so far** prefix built from prior turns; the **reframed prompt** remains under **Advanced** only. Mocks classify primarily from the **current user message** when that marker is present. They do **not** browse the web or return live prices. Separate **development scaffold** mocks keep deterministic repo-style text for tests. Credible recommendations for real purchases or proprietary contexts still require **enabled real providers** (and, in future slices, optional search).

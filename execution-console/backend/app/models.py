@@ -163,11 +163,19 @@ class CreateRunRequest(BaseModel):
     sensitivity: Sensitivity
 
 
+class CreateFollowUpRunRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=5000)
+    run_type: RunType | None = None
+    sensitivity: Sensitivity | None = None
+
+
 class RunRecord(BaseModel):
     id: str
     raw_ask: str
     run_type: RunType
     sensitivity: Sensitivity
+    parent_run_id: str | None = None
+    conversation_id: str | None = None
     reframed_prompt: str | None = None
     compressed_output_type: CompressedOutputType | None = None
     compression_summary: str | None = None
@@ -244,6 +252,15 @@ class ProviderRunRecord(BaseModel):
     latency_ms: int | None = None
     estimated_cost_usd: float | None = None
     created_at: datetime
+
+
+class ConversationTurnBundle(BaseModel):
+    run: RunRecord
+    provider_runs: list[ProviderRunRecord]
+
+
+class ConversationThreadResponse(BaseModel):
+    turns: list[ConversationTurnBundle]
 
 
 class CompleteRunResponse(BaseModel):
