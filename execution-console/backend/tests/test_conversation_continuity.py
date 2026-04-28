@@ -142,3 +142,67 @@ def test_follow_up_mock_output_reflects_travel_and_coding(client: TestClient) ->
     out = (fan.json()["provider_runs"][0].get("output") or "").lower()
     assert "travel" in out
     assert "code" in out
+
+
+def test_follow_up_laptop_thread_all_mocks_and_synthesis_grounded(client: TestClient) -> None:
+    """Regression: follow-up after laptop ask must not fall back to generic planning mocks."""
+    p = client.post(
+        "/runs",
+        json={
+            "raw_ask": "best laptops under $2000",
+            "run_type": "research",
+            "sensitivity": "project-related",
+        },
+    ).json()
+    assert p.get("id")
+    client.post(f"/runs/{p['id']}/reframe")
+    client.post(
+        f"/runs/{p['id']}/fanout",
+        json={
+            "selected_providers": ["mock_generalist", "mock_critic", "mock_recommender"],
+            "provider_roles": {
+                "mock_generalist": "researcher",
+                "mock_critic": "critic",
+                "mock_recommender": "synthesizer",
+            },
+        },
+    )
+    client.post(f"/runs/{p['id']}/synthesize", json={})
+
+    c = client.post(
+        f"/runs/{p['id']}/follow-up",
+        json={"message": "I mostly code and travel; which should I pick?"},
+    ).json()
+    client.post(f"/runs/{c['id']}/reframe")
+    fan = client.post(
+        f"/runs/{c['id']}/fanout",
+        json={
+            "selected_providers": ["mock_generalist", "mock_critic", "mock_recommender"],
+            "provider_roles": {
+                "mock_generalist": "researcher",
+                "mock_critic": "critic",
+                "mock_recommender": "synthesizer",
+            },
+        },
+    )
+    assert fan.status_code == 200
+    prs = fan.json()["provider_runs"]
+    combined_out = " ".join((r.get("output") or "").lower() for r in prs)
+    assert "laptop" in combined_out
+    assert "battery" in combined_out
+    assert "ram" in combined_out
+    assert "code" in combined_out
+    assert "travel" in combined_out or "portable" in combined_out
+    for bad in ("stakeholders", "time-boxed experiment", "execution-ready plan", "deadline"):
+        assert bad not in combined_out
+
+    syn = client.post(f"/runs/{c['id']}/synthesize", json={})
+    assert syn.status_code == 200
+    body = syn.json()
+    ba = (body.get("best_answer") or "").lower()
+    assert "laptop" in ba
+    assert "code" in ba and "travel" in ba
+    assert "stakeholders" not in ba
+    assert "time-boxed" not in ba
+    for leak in ("run type:", "reframe this ask", "raw ask:", "sensitivity:"):
+        assert leak not in ba

@@ -5,7 +5,13 @@ from collections.abc import Sequence
 from fastapi import HTTPException
 
 from app.models import CompressedOutputType, ProviderRunRecord, RunRecord, SynthesisRequest, SynthesisResponse
-from app.providers.mock_providers import classify_mock_prompt, extract_user_question
+from app.providers.mock_providers import (
+    classify_mock_prompt,
+    extract_conversation_context,
+    extract_current_user_message,
+    extract_user_question,
+)
+from app.services.conversation_context import build_fanout_user_prompt
 from app.services.provider_run_store import list_provider_runs
 from app.services.run_store import create_artifact, get_run
 
@@ -103,9 +109,12 @@ def execute_synthesis(run_id: str, payload: SynthesisRequest) -> SynthesisRespon
             detail="No successful provider runs available for synthesis; run fanout first or adjust provider_run_ids.",
         )
 
-    user_q = extract_user_question((run.raw_ask or "").strip())
+    synth_prompt = build_fanout_user_prompt(run_id, (run.raw_ask or "").strip())
+    user_q = extract_user_question(extract_current_user_message(synth_prompt))
     prompt_clip = user_q[:200] + ("…" if len(user_q) > 200 else "")
-    kind = classify_mock_prompt(user_q)
+    kind = classify_mock_prompt(synth_prompt)
+    ctx_low = extract_conversation_context(synth_prompt).lower()
+    combined_low = f"{ctx_low} {user_q.lower()}".strip()
 
     reason_bullets: list[str] = []
     for r in sorted(selected, key=lambda x: x.provider_id):
@@ -113,7 +122,31 @@ def execute_synthesis(run_id: str, payload: SynthesisRequest) -> SynthesisRespon
         label = _agent_label(r.provider_id)
         reason_bullets.append(f"- **{label}**: {line}")
 
-    if kind == "shopping":
+    if kind == "shopping_laptops":
+        coding_travel = ("code" in combined_low or "coding" in combined_low) and (
+            "travel" in combined_low or "portable" in combined_low
+        )
+        if coding_travel:
+            lead = (
+                "Since you mostly **code** and **travel**, favor a **lightweight productivity laptop** "
+                "(about **14-inch class**) with strong **battery life**, a comfortable **keyboard**, and **16GB RAM** "
+                "minimum—**32GB** if you use VMs or very heavy tooling. Skip bulky **gaming** laptops unless you truly need a discrete **GPU**."
+            )
+        else:
+            lead = (
+                f"For laptop shopping around your question (“{prompt_clip}”), prioritize **OS fit**, **RAM**, **battery**, "
+                "**keyboard quality**, and **weight**—then shortlist a few **current** SKUs and verify **listings and prices** at retailers (nothing here is live web data)."
+            )
+        best_answer = "\n".join(
+            [
+                "### Recommendation",
+                lead,
+                "",
+                "### Key reasons (from the agents)",
+                *reason_bullets,
+            ]
+        )
+    elif kind == "shopping":
         best_answer = "\n".join(
             [
                 "### Recommendation",
@@ -135,10 +168,15 @@ def execute_synthesis(run_id: str, payload: SynthesisRequest) -> SynthesisRespon
             ]
         )
 
-    why = (
-        "The generalist summarized trade‑offs, the critic listed missing constraints and risks, "
-        "and the recommender outlined how to narrow the decision—based only on your message, without browsing the web."
-    )
+    if kind == "shopping_laptops":
+        why = (
+            "The agents stayed on **laptop** trade‑offs—portability, **battery**, **RAM**, OS, and when a **gaming** GPU is worth the weight—using your thread, without browsing the web."
+        )
+    else:
+        why = (
+            "The generalist summarized trade‑offs, the critic listed missing constraints and risks, "
+            "and the recommender outlined how to narrow the decision—based only on your message, without browsing the web."
+        )
 
     crit_outputs = [
         (r.output or "")
@@ -154,7 +192,7 @@ def execute_synthesis(run_id: str, payload: SynthesisRequest) -> SynthesisRespon
         disagreements_parts.append(
             "The critic flags open questions—don’t treat any shortlist as final until those are answered."
         )
-    if kind == "shopping":
+    if kind in ("shopping", "shopping_laptops"):
         disagreements_parts.append(
             "**Pricing and stock** change often; confirm at retailers before you buy—nothing here is a live quote."
         )
@@ -164,7 +202,16 @@ def execute_synthesis(run_id: str, payload: SynthesisRequest) -> SynthesisRespon
         else "- No major contradictions stood out across these replies."
     )
 
-    if kind == "shopping":
+    if kind == "shopping_laptops":
+        missing_assumptions = "\n".join(
+            [
+                "- Whether you need **macOS**, **Windows**, or **Linux** for your daily workflow.",
+                "- **Screen size** and **weight** limits for how you actually travel.",
+                "- If **discrete GPU** work (gaming, 3D, some ML) matters vs integrated graphics.",
+                "- **Regional** availability, keyboard layout, and warranty where you live.",
+            ]
+        )
+    elif kind == "shopping":
         missing_assumptions = "\n".join(
             [
                 "- Exact **budget** after tax, accessories, and warranty extensions.",
@@ -236,7 +283,12 @@ def execute_synthesis(run_id: str, payload: SynthesisRequest) -> SynthesisRespon
                 if best_next_action:
                     break
     if not best_next_action:
-        if kind == "shopping":
+        if kind == "shopping_laptops":
+            best_next_action = (
+                "Confirm **macOS vs Windows vs Linux**, pick your top two priorities (**battery**, **weight**, **RAM**, **GPU**), "
+                "then shortlist three **current** laptop SKUs and compare **retailer** pricing and reviews."
+            )
+        elif kind == "shopping":
             best_next_action = (
                 "Decide OS and your top two priorities (battery, GPU, weight, screen), then shortlist three laptops "
                 "and compare **current** prices, warranty, and reviews."

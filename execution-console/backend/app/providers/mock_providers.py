@@ -20,6 +20,17 @@ def extract_current_user_message(prompt: str) -> str:
     return (prompt or "").strip()
 
 
+def extract_conversation_context(prompt: str) -> str:
+    """Text between fanout markers; empty if this is a single-turn prompt."""
+    start = "Conversation so far:\n"
+    end = "\n\nCurrent user message:\n"
+    if start in prompt and end in prompt:
+        i = prompt.index(start) + len(start)
+        j = prompt.index(end, i)
+        return prompt[i:j].strip()
+    return ""
+
+
 def extract_user_question(prompt: str) -> str:
     """
     Strip internal execution-console reframe wrappers so mocks answer the user's real ask.
@@ -49,50 +60,158 @@ def extract_user_question(prompt: str) -> str:
     return "\n".join(lines_out).strip() or t
 
 
-def classify_mock_prompt(prompt: str) -> str:
-    """Deterministic topic bucket for mock replies and synthesis (no ML, no network)."""
-    p = extract_user_question(extract_current_user_message(prompt)).lower()
+_LAPTOP_LEXICON = (
+    "laptop",
+    "laptops",
+    "macbook",
+    "thinkpad",
+    "xps",
+    "ultrabook",
+    "chromebook",
+    "notebook",
+    "surface laptop",
+    "framework laptop",
+    "latitude",
+    "macos",
+    "mac os",
+)
+
+_NON_LAPTOP_PRODUCTS = (
+    "phone",
+    "phones",
+    "tablet",
+    "camera",
+    "headphones",
+    "earbuds",
+    "gpu",
+    "graphics card",
+    "monitor",
+    "watch",
+    "drone",
+)
+
+_FOLLOW_UP_CHOOSE_PHRASES = (
+    "which should i pick",
+    "which one",
+    "which of those",
+    "which would you",
+    "what should i pick",
+    "pick one",
+    "choose between",
+    "better for",
+    "your recommendation",
+    "what do you recommend",
+)
+
+_REFINE_LAPTOP_FOLLOW_UP = (
+    "code",
+    "coding",
+    "developer",
+    "travel",
+    "portable",
+    "portability",
+    "battery",
+    "keyboard",
+    "trackpad",
+    " ram",
+    "gb ram",
+    "memory",
+    "gaming",
+    "game",
+    "gpu",
+    "weight",
+    "carry",
+    "flight",
+    "commute",
+)
+
+_META_LEXICON = (
+    "fanout",
+    "synthesis",
+    "execution console",
+    "provider run",
+    "reframe",
+    "/runs/",
+    "pytest",
+    "verify_backend",
+    "uvicorn",
+    "fastapi",
+    "sqlite",
+)
+
+
+def _text_has_laptop(text: str) -> bool:
+    t = text.lower()
+    return any(x in t for x in _LAPTOP_LEXICON)
+
+
+def _text_has_non_laptop_product(text: str) -> bool:
+    t = text.lower()
+    return any(x in t for x in _NON_LAPTOP_PRODUCTS)
+
+
+def _has_shopping_signals(text: str) -> bool:
+    t = text.lower()
+    has_currency = bool(re.search(r"[\$£€]", t)) or "usd" in t or "gbp" in t or "eur" in t
+    has_price_phrase = any(
+        x in t for x in ("under ", "below ", "less than ", "budget", "price", "costs ", " dollars", " bucks")
+    )
+    return bool(
+        (has_currency and has_price_phrase)
+        or ("best " in t and (has_currency or "under" in t))
+        or (has_price_phrase and "buy" in t)
+    )
+
+
+def _follow_up_keeps_laptop_topic(current: str, ctx: str) -> bool:
+    """Prior turn was laptop shopping; short follow-up still about that thread."""
+    cur = current.lower()
+    ctx_l = ctx.lower()
+    if not _text_has_laptop(ctx_l) and not _text_has_laptop(cur):
+        return False
+    if _text_has_laptop(cur):
+        return True
+    if any(p in cur for p in _FOLLOW_UP_CHOOSE_PHRASES):
+        return True
+    if any(p in cur for p in _REFINE_LAPTOP_FOLLOW_UP):
+        return True
+    return False
+
+
+def infer_conversation_topic(prompt: str) -> str:
+    """
+    Deterministic keyword topic for mocks and synthesis.
+    Uses current user message plus optional 'Conversation so far' block.
+    """
+    current_raw = extract_current_user_message(prompt)
+    current = extract_user_question(current_raw).lower()
+    ctx = extract_conversation_context(prompt).lower()
+    combined = f"{ctx} {current}".strip()
+
+    if any(x in current for x in _META_LEXICON):
+        return "software_meta"
+
+    if _text_has_laptop(combined) or _follow_up_keeps_laptop_topic(current, ctx):
+        return "shopping_laptops"
+
+    p = current
     has_currency = bool(re.search(r"[\$£€]", p)) or "usd" in p or "gbp" in p or "eur" in p
     has_price_phrase = any(
         x in p for x in ("under ", "below ", "less than ", "budget", "price", "costs ", " dollars", " bucks")
     )
-    product = any(
-        x in p
-        for x in (
-            "laptop",
-            "laptops",
-            "macbook",
-            "chromebook",
-            "notebook",
-            "ultrabook",
-            "phone",
-            "tablet",
-            "camera",
-            "headphones",
-            "gpu",
-            "monitor",
-        )
+    product = _text_has_non_laptop_product(combined) or any(
+        x in p for x in ("tablet", "phone", "camera", "headphones", "monitor")
     )
     if product or (has_currency and has_price_phrase) or ("best " in p and (has_currency or "under" in p)):
         return "shopping"
-    if any(
-        x in p
-        for x in (
-            "fanout",
-            "synthesis",
-            "execution console",
-            "provider run",
-            "reframe",
-            "/runs/",
-            "pytest",
-            "verify_backend",
-            "uvicorn",
-            "fastapi",
-            "sqlite",
-        )
-    ):
-        return "software_meta"
+    if _has_shopping_signals(combined):
+        return "shopping"
     return "general"
+
+
+def classify_mock_prompt(prompt: str) -> str:
+    """Deterministic topic bucket for mock replies and synthesis (no ML, no network)."""
+    return infer_conversation_topic(prompt)
 
 
 def _clip_prompt(prompt: str, max_len: int = 200) -> str:
@@ -159,6 +278,42 @@ class MockGeneralistProvider(MockProviderBase):
         _ = role, fingerprint
         bucket = classify_mock_prompt(prompt)
         clip = _clip_prompt(extract_user_question(extract_current_user_message(prompt)), 200)
+        combined = (
+            extract_conversation_context(prompt) + " " + extract_user_question(extract_current_user_message(prompt))
+        ).lower()
+        coding = "code" in combined or "coding" in combined or "developer" in combined
+        travel = "travel" in combined or "portable" in combined or "flight" in combined or "commute" in combined
+        if bucket == "shopping_laptops":
+            focus_lines: list[str] = []
+            if coding and travel:
+                focus_lines.append(
+                    "- You called out **coding** and **travel**: prioritize **lightweight** machines, **battery life**, and a **comfortable keyboard/trackpad** over maximum GPU unless you need it."
+                )
+            elif coding:
+                focus_lines.append(
+                    "- For **coding**, lean toward **16GB RAM** minimum (32GB if you run VMs or very heavy IDEs), a sharp display, and reliable thermals under sustained compile loads."
+                )
+            elif travel:
+                focus_lines.append(
+                    "- For **travel**, weight, **battery**, durability, and a usable keyboard in tight spaces matter more than peak benchmark scores."
+                )
+            else:
+                focus_lines.append(
+                    "- Narrow by **use case** (dev, office, creative, light gaming) before comparing model families."
+                )
+            return "\n".join(
+                [
+                    "## Generalist",
+                    f"- **Reflecting your question**: {clip}",
+                    "",
+                    "### Laptop shopping (context-aware)",
+                    *focus_lines,
+                    "- **Portability vs performance**: thin **14-inch class** machines travel well; large gaming laptops trade battery and bag-friendliness for GPU headroom.",
+                    "- **OS ecosystem** (Windows, macOS, Linux) affects toolchain fit as much as raw specs.",
+                    "- **RAM and storage**: **16GB** is a practical floor for serious dev; **32GB** helps with VMs and multitasking.",
+                    "- **Verify current listings**: **prices, SKUs, and availability change often**—nothing here is a live quote; check retailers before you buy.",
+                ]
+            )
         if bucket == "shopping":
             return "\n".join(
                 [
@@ -218,6 +373,39 @@ class MockCriticProvider(MockProviderBase):
         _ = role, fingerprint
         bucket = classify_mock_prompt(prompt)
         clip = _clip_prompt(extract_user_question(extract_current_user_message(prompt)), 200)
+        combined = (
+            extract_conversation_context(prompt) + " " + extract_user_question(extract_current_user_message(prompt))
+        ).lower()
+        coding = "code" in combined or "coding" in combined
+        travel = "travel" in combined or "portable" in combined
+        if bucket == "shopping_laptops":
+            extras: list[str] = []
+            if coding:
+                extras.append(
+                    "- **Local development workload**: Docker/VMs, big builds, or multi-repo tooling raise the **RAM** and **CPU sustained performance** bar."
+                )
+            if travel:
+                extras.append(
+                    "- **Travel reality**: screen size vs **weight**, **battery** under real workloads (not just video playback), and charger size."
+                )
+            return "\n".join(
+                [
+                    "## Critic",
+                    f"- **Your question**: {clip}",
+                    "",
+                    "### Missing constraints (laptop pick)",
+                    "- **OS preference** (macOS vs Windows vs Linux) and any must-have apps.",
+                    "- **Screen size** (compact 13–14in vs roomier 15–16in) and matte vs glossy in bright rooms.",
+                    "- **GPU**: do you need discrete graphics for gaming, 3D, or ML—or is integrated graphics enough?",
+                    "- **RAM floor**: **16GB** minimum for many dev setups; **32GB** if you run VMs or huge projects.",
+                    "- **Keyboard/trackpad** quality and **warranty/support** where you live.",
+                    *extras,
+                    "",
+                    "### Risks",
+                    "- **Stale pricing and listings**—confirm **current** retailer pages; we are not browsing the web.",
+                    "- **Gaming laptops** can be loud/heavy; great if you need GPU power, poor default for **travel + coding** unless you truly need the GPU.",
+                ]
+            )
         if bucket == "shopping":
             return "\n".join(
                 [
@@ -282,6 +470,44 @@ class MockRecommenderProvider(MockProviderBase):
         _ = role, fingerprint
         bucket = classify_mock_prompt(prompt)
         clip = _clip_prompt(extract_user_question(extract_current_user_message(prompt)), 200)
+        combined = (
+            extract_conversation_context(prompt) + " " + extract_user_question(extract_current_user_message(prompt))
+        ).lower()
+        coding_travel = ("code" in combined or "coding" in combined) and (
+            "travel" in combined or "portable" in combined
+        )
+        if bucket == "shopping_laptops":
+            if coding_travel:
+                rec_body = "\n".join(
+                    [
+                        "### Recommendation (laptop, coding + travel)",
+                        "- Favor a **lightweight ~14-inch productivity** laptop with **strong battery** and a **good keyboard**, not a heavy gaming chassis unless you truly need a discrete **GPU**.",
+                        "- Target **16GB RAM** minimum; choose **32GB** if you run VMs, big builds, or many containers.",
+                        "- **macOS**: look at **MacBook Air / Pro** class machines that match your performance needs.",
+                        "- **Windows / Linux**: consider **ThinkPad** / **ThinkPad X1** class, **Dell XPS**, **Latitude**, or **Framework** families—compare **current** configs and reviews.",
+                        "- **Avoid** thick **gaming** laptops for carry-heavy travel unless GPU workloads justify the weight and shorter unplugged time.",
+                        "- **Verify** specs and **pricing** on retailer sites today; listings change.",
+                    ]
+                )
+            else:
+                rec_body = "\n".join(
+                    [
+                        "### Recommendation (laptop)",
+                        "- Lock **OS** and **form factor** first, then shortlist **3–5 current SKUs** with the right **RAM**, **storage**, and **GPU** tier for your workload.",
+                        "- Prefer reviews that cover **thermals**, **keyboard**, **battery** under real work, not just benchmarks.",
+                        "- **Double-check** **prices** and availability before buying—no live web lookup here.",
+                    ]
+                )
+            return "\n".join(
+                [
+                    "## Recommender",
+                    f"- **Your question**: {clip}",
+                    "",
+                    rec_body,
+                    "",
+                    "**Follow-up**: Do you prefer **macOS**, **Windows**, or **Linux** for your dev workflow?",
+                ]
+            )
         if bucket == "shopping":
             return "\n".join(
                 [

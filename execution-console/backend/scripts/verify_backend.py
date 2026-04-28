@@ -312,6 +312,96 @@ def main() -> int:
                     detail=f"status={th.status_code if th else 0}, body={th.text if th else ''}",
                 )
 
+                lap = client.post(
+                    "/runs",
+                    json={
+                        "raw_ask": "best laptops under $2000",
+                        "run_type": "research",
+                        "sensitivity": "project-related",
+                    },
+                )
+                lap_id = lap.json().get("id") if lap.status_code == 200 else ""
+                if lap_id:
+                    client.post(f"/runs/{lap_id}/reframe")
+                    client.post(
+                        f"/runs/{lap_id}/fanout",
+                        json={
+                            "selected_providers": [
+                                "mock_generalist",
+                                "mock_critic",
+                                "mock_recommender",
+                            ],
+                            "provider_roles": {
+                                "mock_generalist": "researcher",
+                                "mock_critic": "critic",
+                                "mock_recommender": "synthesizer",
+                            },
+                        },
+                    )
+                lap_fu = (
+                    client.post(
+                        f"/runs/{lap_id}/follow-up",
+                        json={"message": "I mostly code and travel; which should I pick?"},
+                    )
+                    if lap_id
+                    else None
+                )
+                lap_fu_id = lap_fu.json().get("id") if lap_fu and lap_fu.status_code == 200 else ""
+                lap_fu_text = ""
+                lap_syn_text = ""
+                if lap_fu_id:
+                    client.post(f"/runs/{lap_fu_id}/reframe")
+                    lap_fan = client.post(
+                        f"/runs/{lap_fu_id}/fanout",
+                        json={
+                            "selected_providers": [
+                                "mock_generalist",
+                                "mock_critic",
+                                "mock_recommender",
+                            ],
+                            "provider_roles": {
+                                "mock_generalist": "researcher",
+                                "mock_critic": "critic",
+                                "mock_recommender": "synthesizer",
+                            },
+                        },
+                    )
+                    if lap_fan.status_code == 200:
+                        lap_fu_text = " ".join(
+                            (r.get("output") or "").lower()
+                            for r in (lap_fan.json().get("provider_runs") or [])
+                        )
+                    lap_syn = client.post(f"/runs/{lap_fu_id}/synthesize", json={})
+                    if lap_syn.status_code == 200:
+                        lap_syn_text = (lap_syn.json().get("best_answer") or "").lower()
+                ok &= _check(
+                    "laptop follow-up fanout stays laptop-specific (mock)",
+                    bool(lap_id)
+                    and bool(lap_fu_id)
+                    and "laptop" in lap_fu_text
+                    and "battery" in lap_fu_text
+                    and "ram" in lap_fu_text
+                    and "code" in lap_fu_text
+                    and ("travel" in lap_fu_text or "portable" in lap_fu_text)
+                    and "stakeholders" not in lap_fu_text
+                    and "time-boxed experiment" not in lap_fu_text
+                    and "run type:" not in lap_fu_text
+                    and "reframe this ask" not in lap_fu_text,
+                    detail=f"lap={lap.status_code if lap else 0}, fu={lap_fu_id!r}",
+                )
+                ok &= _check(
+                    "laptop follow-up synthesis stays laptop-specific (mock)",
+                    bool(lap_fu_id)
+                    and "laptop" in lap_syn_text
+                    and "code" in lap_syn_text
+                    and "travel" in lap_syn_text
+                    and "stakeholders" not in lap_syn_text
+                    and "weigh the angles below together" not in lap_syn_text
+                    and "run type:" not in lap_syn_text
+                    and "reframe this ask" not in lap_syn_text,
+                    detail=f"syn snippet={lap_syn_text[:200]!r}",
+                )
+
                 sens_create = client.post(
                     "/runs",
                     json={
