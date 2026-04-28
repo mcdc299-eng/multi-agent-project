@@ -48,7 +48,8 @@ def _normalize_adapter_error(message: str | None) -> str:
 
 async def execute_fanout(run_id: str, payload: FanoutRequest) -> FanoutResponse:
     run = get_run(run_id)
-    prompt = run.reframed_prompt or run.raw_ask
+    # Chat-first: agents answer the user's natural message. Reframes stay stored for Advanced/export only.
+    prompt = (run.raw_ask or "").strip()
     role_map = payload.provider_roles or {}
     records = []
 

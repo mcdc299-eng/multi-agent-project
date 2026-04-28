@@ -12,9 +12,38 @@ def _prompt_fingerprint(prompt: str) -> str:
     return hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:12]
 
 
+def extract_user_question(prompt: str) -> str:
+    """
+    Strip internal execution-console reframe wrappers so mocks answer the user's real ask.
+    If the text looks like a reframed block (Run Type / Raw Ask / Reframe this ask), keep only Raw Ask.
+    """
+    t = (prompt or "").strip()
+    if not t:
+        return t
+    low = t.lower()
+    if "raw ask:" in low:
+        idx = low.index("raw ask:")
+        after = t[idx + len("raw ask:") :].strip()
+        for sep in ("\n\n", "\r\n\r\n", "\nReframe", "\r\nReframe"):
+            pos = after.find(sep)
+            if pos != -1:
+                after = after[:pos].strip()
+                break
+        return after.strip() or t
+    lines_out: list[str] = []
+    skip_meta = True
+    for ln in t.splitlines():
+        s = ln.strip()
+        if skip_meta and s.lower().startswith(("run type:", "sensitivity:")):
+            continue
+        skip_meta = False
+        lines_out.append(ln)
+    return "\n".join(lines_out).strip() or t
+
+
 def classify_mock_prompt(prompt: str) -> str:
     """Deterministic topic bucket for mock replies and synthesis (no ML, no network)."""
-    p = prompt.lower()
+    p = extract_user_question(prompt).lower()
     has_currency = bool(re.search(r"[\$£€]", p)) or "usd" in p or "gbp" in p or "eur" in p
     has_price_phrase = any(
         x in p for x in ("under ", "below ", "less than ", "budget", "price", "costs ", " dollars", " bucks")
@@ -119,9 +148,9 @@ class MockGeneralistProvider(MockProviderBase):
         return "Generalist"
 
     def _format_output(self, prompt: str, role: ProviderRole, fingerprint: str) -> str:
-        _ = role
+        _ = role, fingerprint
         bucket = classify_mock_prompt(prompt)
-        clip = _clip_prompt(prompt, 200)
+        clip = _clip_prompt(extract_user_question(prompt), 200)
         if bucket == "shopping":
             return "\n".join(
                 [
@@ -135,7 +164,6 @@ class MockGeneralistProvider(MockProviderBase):
                     "### Practical angles",
                     "- **Performance vs portability** usually trades battery, weight, and fan noise against GPU/CPU headroom.",
                     "- **Ecosystem and OS** (Windows, macOS, Linux) can matter as much as raw specs for apps and workflows.",
-                    f"- **Trace**: `{fingerprint}` (deterministic mock; not live shopping data).",
                 ]
             )
         if bucket == "software_meta":
@@ -150,7 +178,6 @@ class MockGeneralistProvider(MockProviderBase):
                     "",
                     "### What to watch",
                     "- Environment drift (dependencies, ports, database path) is the usual surprise in local runs.",
-                    f"- **Trace**: `{fingerprint}` (deterministic mock).",
                 ]
             )
         return "\n".join(
@@ -164,7 +191,6 @@ class MockGeneralistProvider(MockProviderBase):
                 "",
                 "### Next refinement",
                 "- Add **constraints** (time, budget, quality bar, risk tolerance) so recommendations can narrow.",
-                f"- **Trace**: `{fingerprint}` (deterministic mock).",
             ]
         )
 
@@ -181,9 +207,9 @@ class MockCriticProvider(MockProviderBase):
         return "Critic"
 
     def _format_output(self, prompt: str, role: ProviderRole, fingerprint: str) -> str:
-        _ = role
+        _ = role, fingerprint
         bucket = classify_mock_prompt(prompt)
-        clip = _clip_prompt(prompt, 200)
+        clip = _clip_prompt(extract_user_question(prompt), 200)
         if bucket == "shopping":
             return "\n".join(
                 [
@@ -199,9 +225,8 @@ class MockCriticProvider(MockProviderBase):
                     "- **Support**: warranty length, accidental damage, regional service quality.",
                     "",
                     "### Risks",
-                    "- **Stale pricing**: mock answers cannot reflect current deals, tax, or shipping.",
+                    "- **Stale pricing**: nothing here reflects current deals, tax, or shipping—check retailers before you buy.",
                     "- **Spec sheet traps**: peak wattage vs sustained performance, keyboard feel, and thermals matter in real use.",
-                    f"- **Trace**: `{fingerprint}` (deterministic mock).",
                 ]
             )
         if bucket == "software_meta":
@@ -212,12 +237,11 @@ class MockCriticProvider(MockProviderBase):
                     "",
                     "### Risks",
                     "- Skipping a step (for example reframing or policy checks) can make later results look valid when they are not.",
-                    "- Local-only mocks will not catch production-only failures: auth, HTTPS cookies, real provider quotas, and latency.",
+                    "- Local-only flows will not catch production-only failures: auth, HTTPS cookies, real provider quotas, and latency.",
                     "",
                     "### Gaps",
                     "- Confirm **which environment** this run targets (developer laptop vs CI vs shared server).",
-                    "- Ensure **secrets and keys** are never committed; mocks should stay the default in shared demos.",
-                    f"- **Trace**: `{fingerprint}` (deterministic mock).",
+                    "- Ensure **secrets and keys** are never committed in real projects.",
                 ]
             )
         return "\n".join(
@@ -233,7 +257,6 @@ class MockCriticProvider(MockProviderBase):
                 "### Failure modes",
                 "- Over-fitting a plan to today’s constraints while ignoring **reversibility** and **exit options**.",
                 "- Confusing activity (busywork) with progress toward the stated outcome.",
-                f"- **Trace**: `{fingerprint}` (deterministic mock).",
             ]
         )
 
@@ -248,9 +271,9 @@ class MockRecommenderProvider(MockProviderBase):
         return "Recommender"
 
     def _format_output(self, prompt: str, role: ProviderRole, fingerprint: str) -> str:
-        _ = role
+        _ = role, fingerprint
         bucket = classify_mock_prompt(prompt)
-        clip = _clip_prompt(prompt, 200)
+        clip = _clip_prompt(extract_user_question(prompt), 200)
         if bucket == "shopping":
             return "\n".join(
                 [
@@ -263,10 +286,9 @@ class MockRecommenderProvider(MockProviderBase):
                     "3. Shortlist **3–5 models**, then compare **warranty**, reviews, thermals, keyboard, and trackpad.",
                     "",
                     "### Note on prices",
-                    "- Any model names you see elsewhere should be **double-checked** against current retailers; this mock does not browse the web.",
+                    "- Any model names you see elsewhere should be **double-checked** against current retailers; nothing here browses the web.",
                     "",
                     "**Follow-up**: What is your primary use (gaming, coding, office, school, travel) and do you need Windows, macOS, or either?",
-                    f"- **Trace**: `{fingerprint}` (deterministic mock).",
                 ]
             )
         if bucket == "software_meta":
@@ -281,7 +303,6 @@ class MockRecommenderProvider(MockProviderBase):
                     "",
                     "### If something fails",
                     "- Isolate whether it is **data**, **configuration**, or **network**; fix the narrowest layer first.",
-                    f"- **Trace**: `{fingerprint}` (deterministic mock).",
                 ]
             )
         return "\n".join(
@@ -296,7 +317,6 @@ class MockRecommenderProvider(MockProviderBase):
                 "- Run a **small experiment** (time-boxed) to validate the riskiest assumption; then revisit scope.",
                 "",
                 "**Follow-up**: What deadline matters most, and what would you consider a successful outcome?",
-                f"- **Trace**: `{fingerprint}` (deterministic mock).",
             ]
         )
 

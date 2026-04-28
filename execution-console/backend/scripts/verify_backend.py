@@ -237,7 +237,7 @@ def main() -> int:
                     "POST /runs/{run_id}/synthesize",
                     synthesize.status_code == 200
                     and syn.get("best_answer")
-                    and syn.get("evidence_quality", "").startswith("mock_deterministic_local"),
+                    and syn.get("evidence_quality", "").startswith("Merged from agent replies only"),
                     detail=f"status={synthesize.status_code}, body={synthesize.text}",
                 )
 

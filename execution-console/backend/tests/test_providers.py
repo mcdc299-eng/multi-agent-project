@@ -145,7 +145,7 @@ def test_synthesize_creates_response_and_artifact(client: TestClient) -> None:
     assert body["run_id"] == run_id
     assert body["best_answer"]
     assert body["why"]
-    assert body["evidence_quality"] == "mock_deterministic_local — no live model evidence"
+    assert body["evidence_quality"].startswith("Merged from agent replies only")
     assert body["compressed_output_type"]
 
     arts = client.get(f"/runs/{run_id}/artifacts")
