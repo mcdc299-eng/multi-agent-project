@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from app.config import get_settings
 from app.main import app
 
 
@@ -110,6 +111,12 @@ def main() -> int:
                     and health.json().get("status") == "ok"
                     and health.json().get("service") == "execution-console",
                     detail=f"status={health.status_code}, body={health.text}",
+                )
+
+                _cors_settings = get_settings()
+                print(
+                    "INFO: CORS allow_origins (from get_settings, diagnostic): "
+                    + repr(_cors_settings.cors_origins)
                 )
 
                 providers = client.get("/providers")

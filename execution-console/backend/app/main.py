@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 
 from fastapi import Body, FastAPI
+from starlette.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.models import (
@@ -60,6 +61,15 @@ app = FastAPI(
     title=get_settings().api_title,
     version=get_settings().api_version,
     lifespan=lifespan,
+)
+
+_cors = get_settings()
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_cors.cors_origins,
+    allow_credentials=_cors.cors_allow_credentials,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 

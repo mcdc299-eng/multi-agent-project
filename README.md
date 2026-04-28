@@ -2,7 +2,7 @@
 
 This repository contains early slices of a **Multi-Agent Execution Console**.
 
-Implemented through **Slice 6**:
+Implemented through **Slice 7**:
 
 - Slices 1–4: prompt reframing, compression, SQLite persistence, artifacts, mock provider fanout, local synthesis, exports.
 - **Slice 5:** **opt-in** real providers using official SDKs only:
@@ -10,9 +10,10 @@ Implemented through **Slice 6**:
   - **Anthropic** — Messages API (`anthropic` package), provider id `anthropic_messages`
 - Real calls require `ENABLE_REAL_PROVIDERS=true` **and** API keys in server environment (see `execution-console/backend/.env.example`). **No keys are committed.** Keys are never sent to the frontend.
 - **Slice 6:** **Per-run sensitivity policy** and **explicit confirmation** (`external_provider_confirmation` on fanout, plus `POST /runs/{run_id}/provider-policy`) so work-related, private, and sensitive runs do not fan out to external-network providers unless the client confirms. Mock/local providers never require this confirmation. See `docs/SECURITY_NOTES.md` and `docs/PROVIDER_STRATEGY.md`.
+- **Slice 7:** **Private / LAN / Tailscale-friendly access** (not public): backend **CORS** defaults to local Vite origins only (`EXECUTION_CONSOLE_CORS_ORIGINS` for extra origins), configurable **API base URL** in the frontend (`VITE_EXECUTION_CONSOLE_API_BASE_URL`), helper scripts under `execution-console/scripts/`, and mobile-friendly UI. **No auth** and **no public hosting**—use only on a trusted private network; do not port-forward. See `docs/PHONE_ACCESS_PLAN.md`.
 - **Mock providers** remain the default for tests and for `ENABLE_REAL_PROVIDERS=false`.
 
-Still excluded: Gemini, Perplexity, Grok, Copilot APIs, LibreChat/Open WebUI, browser automation, auth, and public exposure.
+Still excluded: Gemini, Perplexity, Grok, Copilot APIs, LibreChat/Open WebUI, browser automation, production auth, and public exposure.
 
 ## Repository Layout
 
@@ -28,12 +29,13 @@ Still excluded: Gemini, Perplexity, Grok, Copilot APIs, LibreChat/Open WebUI, br
 
 ## Environment (backend)
 
-Copy `execution-console/backend/.env.example` to `execution-console/backend/.env` (local only).
+Copy `execution-console/backend/.env.example` to `execution-console/backend/.env` (local only). For phone access from another device, copy `execution-console/frontend/.env.example` to `execution-console/frontend/.env` and set `VITE_EXECUTION_CONSOLE_API_BASE_URL` to your desktop’s API URL (Tailscale or LAN IP).
 
 | Mode | Settings |
 |------|-----------|
 | **Mock-only** (default tests / CI) | `ENABLE_REAL_PROVIDERS=false` or unset; omit or blank API keys. |
 | **Real providers locally** | `ENABLE_REAL_PROVIDERS=true`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` set. |
+| **Phone / Tailscale** | Backend: `uvicorn ... --host 0.0.0.0 --port 8000` on trusted network; set `EXECUTION_CONSOLE_CORS_ORIGINS` to include your phone’s dev origin (e.g. `http://100.x.y.z:5173`). Frontend: `npm run dev -- --host 0.0.0.0` and matching `VITE_EXECUTION_CONSOLE_API_BASE_URL`. |
 
 ## Backend Commands (PowerShell)
 
@@ -56,6 +58,15 @@ cd execution-console\frontend
 npm install
 npm run dev
 ```
+
+**Reach dev server from another device (trusted LAN / Tailscale only):**
+
+```powershell
+cd execution-console\frontend
+npm run dev -- --host 0.0.0.0
+```
+
+Optional helpers: `execution-console\scripts\run_backend_lan.ps1` and `run_frontend_lan.ps1`.
 
 ## API Endpoints (high level)
 

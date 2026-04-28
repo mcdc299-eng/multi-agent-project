@@ -23,7 +23,8 @@ export function ReframedPromptPanel({
       <label>
         Reframed Prompt (editable)
         <textarea
-          style={{ width: "100%", minHeight: 150, marginTop: 8 }}
+          className="ec-textarea"
+          style={{ minHeight: 150 }}
           value={editablePrompt}
           onChange={(event) => onPromptChange(event.target.value)}
         />

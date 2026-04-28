@@ -1,6 +1,6 @@
 # Execution Console
 
-## Slice 6
+## Slice 7
 
 - **Mocks:** always available (`mock_architect`, `mock_critic`, `mock_implementer`, `mock_faulty`); deterministic, no network. They **never** require external-provider confirmation.
 - **Real providers (opt-in):** `openai_responses` (OpenAI Responses API), `anthropic_messages` (Anthropic Messages API), official Python SDKs only.
@@ -8,6 +8,7 @@
 - **Sensitivity policy (external providers only):** for runs with sensitivity `work-related`, `private`, or `sensitive`, fanout to providers with `requires_external_network=true` requires `external_provider_confirmation: true` on the fanout request (the UI provides a checkbox). `shareable` and `project-related` allow external fanout without that flag. Blocked attempts persist `external_provider_blocked:` on the provider run.
 - **Policy preview:** `POST /runs/{run_id}/provider-policy` with `{ "selected_providers": [...] }` returns per-provider decisions and warning levels (no outbound calls).
 - **Secrets:** use `backend/.env` from `.env.example`; never commit `.env`. The frontend never receives API keys.
+- **Private network access (not public):** backend **CORS** defaults to `http://127.0.0.1:5173` and `http://localhost:5173`. Set **`EXECUTION_CONSOLE_CORS_ORIGINS`** (comma-separated) for Tailscale/LAN phone dev URLs. Frontend API URL: **`VITE_EXECUTION_CONSOLE_API_BASE_URL`** in `frontend/.env` (see `frontend/.env.example`). There is **no production auth** yet—use only on a **trusted** Tailscale or LAN; **do not** port-forward or expose URLs on the public internet.
 
 ## Database
 
@@ -26,7 +27,19 @@ python scripts\verify_backend.py
 uvicorn app.main:app --reload
 ```
 
-Server: `http://127.0.0.1:8000`
+Server (desktop default): `http://127.0.0.1:8000`
+
+**Phone / Tailscale (trusted network only):** bind all interfaces, e.g.
+
+```powershell
+uvicorn app.main:app --host 0.0.0.0 --port 8000
+```
+
+Or: `.\scripts\run_backend_lan.ps1` from `execution-console` (starts uvicorn on `0.0.0.0:8000`).
+
+Add the phone’s Vite origin to **`EXECUTION_CONSOLE_CORS_ORIGINS`** in `backend/.env`, for example:
+
+`http://127.0.0.1:5173,http://localhost:5173,http://100.x.y.z:5173`
 
 ## Frontend Commands (PowerShell)
 
@@ -35,6 +48,16 @@ cd frontend
 npm install
 npm run dev
 ```
+
+**Reach Vite from a phone on the same Tailscale/LAN:**
+
+```powershell
+npm run dev -- --host 0.0.0.0
+```
+
+Or: `.\scripts\run_frontend_lan.ps1` from `execution-console`.
+
+Set **`VITE_EXECUTION_CONSOLE_API_BASE_URL`** (e.g. `http://100.x.y.z:8000`) so the phone loads the UI from the dev server but calls the API on your desktop.
 
 ## Environment
 
@@ -46,6 +69,13 @@ OPENAI_MODEL=gpt-5.2
 ANTHROPIC_API_KEY=
 ANTHROPIC_MODEL=claude-sonnet-4-5
 ENABLE_REAL_PROVIDERS=false
+# EXECUTION_CONSOLE_CORS_ORIGINS=http://127.0.0.1:5173,http://localhost:5173
+```
+
+Example file: `frontend/.env.example`
+
+```env
+VITE_EXECUTION_CONSOLE_API_BASE_URL=http://127.0.0.1:8000
 ```
 
 - **Mock-only:** leave `ENABLE_REAL_PROVIDERS=false` (or unset) and/or leave keys blank. Tests and the default verifier use this mode; **no real network calls** in `pytest`.

@@ -40,7 +40,16 @@ Use **`POST /runs/{run_id}/provider-policy`** for a safe preview (no keys, no ou
 
 Classify requests appropriately before enabling real providers locally.
 
+## Slice 7: Private LAN / Tailscale (no public exposure)
+
+- The stack is intended for **local or private-network** use (e.g. Tailscale). It is **not** a hardened public service.
+- **CORS:** defaults allow only `http://127.0.0.1:5173` and `http://localhost:5173`. For phone dev, set **`EXECUTION_CONSOLE_CORS_ORIGINS`** explicitly to those browser origins (comma-separated). **Do not** set `*` unless you fully understand the risk; defaults never use a wildcard.
+- **Binding:** `uvicorn ... --host 0.0.0.0` listens on all interfaces—convenient for Tailscale/LAN and dangerous if the host is reachable from untrusted networks. **Do not** port-forward to the public internet.
+- **Frontend:** `VITE_EXECUTION_CONSOLE_API_BASE_URL` points the browser at the API; it must not contain API keys (and does not).
+- **Auth:** not implemented. Treat every deployment without auth as **confidential** and **network-bound**.
+
 ## Repository Hygiene
 
 - Copy `execution-console/backend/.env.example` to `.env` on your machine only.
+- Copy `execution-console/frontend/.env.example` to `frontend/.env` when you need a non-default API URL.
 - `.env` is gitignored; do not commit secrets or tokens.

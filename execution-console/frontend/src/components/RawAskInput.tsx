@@ -9,7 +9,7 @@ export function RawAskInput({ value, onChange }: RawAskInputProps) {
       <label>
         Raw Ask
         <textarea
-          style={{ width: "100%", minHeight: 100, marginTop: 8 }}
+          className="ec-textarea"
           value={value}
           onChange={(event) => onChange(event.target.value)}
           placeholder="Describe what you need done..."

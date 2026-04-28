@@ -17,7 +17,18 @@ import type {
   SynthesisResponse,
 } from "./types";
 
-const BASE_URL = "http://127.0.0.1:8000";
+const DEFAULT_API_BASE = "http://127.0.0.1:8000";
+
+/** API origin for requests; matches VITE_EXECUTION_CONSOLE_API_BASE_URL at build/dev time. */
+export function getApiBaseUrl(): string {
+  const v = import.meta.env.VITE_EXECUTION_CONSOLE_API_BASE_URL;
+  if (typeof v === "string" && v.trim()) {
+    return v.trim().replace(/\/$/, "");
+  }
+  return DEFAULT_API_BASE;
+}
+
+const BASE_URL = getApiBaseUrl();
 
 async function postJson<T>(path: string, body: object): Promise<T> {
   const response = await fetch(`${BASE_URL}${path}`, {

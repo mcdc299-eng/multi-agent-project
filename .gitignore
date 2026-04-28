@@ -13,3 +13,4 @@ execution-console/frontend/node_modules/
 execution-console/frontend/dist/
 .env
 execution-console/backend/.env
+execution-console/frontend/.env

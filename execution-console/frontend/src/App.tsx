@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useState } from "react";
 
 import {
   compressPersistedRun,
@@ -7,6 +7,7 @@ import {
   exportRunMarkdown,
   fetchProviderPolicy,
   fanoutRun,
+  getApiBaseUrl,
   generatePersistedImplementationTask,
   listArtifacts,
   listProviderRuns,
@@ -330,47 +331,60 @@ export default function App() {
     }
   };
 
-  const cardStyle: CSSProperties = {
-    border: "1px solid #ccc",
-    borderRadius: 8,
-    padding: 12,
-    marginBottom: 12,
-  };
-
   return (
-    <main style={{ maxWidth: 980, margin: "0 auto", padding: 16, fontFamily: "Arial, sans-serif" }}>
-      <h1>Multi-Agent Execution Console (Slice 6)</h1>
-      <p>
+    <main className="ec-app">
+      <h1>Multi-Agent Execution Console (Slice 7)</h1>
+      <p className="ec-intro">
         Mock fanout works offline. OpenAI and Anthropic are opt-in via server <code>.env</code> only; API keys
         never leave the backend. Work-related, private, and sensitive runs require an explicit confirmation
-        checkbox before external providers receive the prompt.
+        checkbox before external providers receive the prompt. For phone access, use a trusted LAN or Tailscale
+        only; see docs.
       </p>
 
-      <section style={cardStyle}>
+      <div className="ec-access-panel" aria-label="Connection status">
+        <strong>Access status</strong>
+        <dl>
+          <dt>API base URL</dt>
+          <dd>
+            <code>{getApiBaseUrl()}</code>
+          </dd>
+          <dt>Current run</dt>
+          <dd>
+            {currentRunId ? (
+              <code>{currentRunId}</code>
+            ) : (
+              <span style={{ color: "#64748b" }}>None selected</span>
+            )}
+          </dd>
+        </dl>
+        <p className="ec-access-warn">
+          Private / LAN use only. Do not expose publicly without auth. Do not port-forward on your router to this
+          app.
+        </p>
+      </div>
+
+      <section className="ec-card">
         <RawAskInput value={rawAsk} onChange={setRawAsk} />
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 16, marginTop: 8 }}>
+        <div className="ec-row">
           <RunTypeSelector value={runType} onChange={setRunType} />
           <SensitivitySelector value={sensitivity} onChange={setSensitivity} />
         </div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
-          <button type="button" onClick={onCreateRun} disabled={loading}>
+        <div className="ec-actions">
+          <button type="button" className="ec-btn ec-btn-primary" onClick={onCreateRun} disabled={loading}>
             Create Run
           </button>
-          <button type="button" onClick={onReframe} disabled={loading}>
+          <button type="button" className="ec-btn" onClick={onReframe} disabled={loading}>
             Reframe Run
           </button>
         </div>
-        <p style={{ marginTop: 8 }}>
-          <strong>Current Run ID:</strong> {currentRunId ?? "None"}
-        </p>
       </section>
 
-      <section style={cardStyle}>
+      <section className="ec-card">
         <h2>Run History</h2>
-        <button type="button" onClick={refreshRuns} disabled={loading}>
+        <button type="button" className="ec-btn" onClick={refreshRuns} disabled={loading}>
           Refresh Runs
         </button>
-        <ul>
+        <ul className="ec-run-list">
           {runs.map((run) => (
             <li key={run.id}>
               <code>{run.id}</code> - {run.run_type} - {run.sensitivity}
@@ -379,7 +393,7 @@ export default function App() {
         </ul>
       </section>
 
-      <section style={cardStyle}>
+      <section className="ec-card">
         <h2>Reframed Prompt</h2>
         <ReframedPromptPanel
           reframe={reframe}
@@ -388,22 +402,14 @@ export default function App() {
         />
       </section>
 
-      <section style={cardStyle}>
+      <section className="ec-card">
         <h2>Providers</h2>
         <p style={{ fontSize: 14 }}>
           Select providers, then run fanout (uses reframed prompt when available). Disabled providers are shown
           but cannot be selected until enabled on the server.
         </p>
         {providerPolicy && providerPolicy.requires_any_confirmation ? (
-          <div
-            style={{
-              border: "1px solid #c9a227",
-              background: "#fffbeb",
-              borderRadius: 6,
-              padding: 10,
-              marginBottom: 8,
-            }}
-          >
+          <div className="ec-external-warn">
             <strong>External provider warning</strong>
             <p style={{ margin: "8px 0 0", fontSize: 14 }}>
               This run’s sensitivity (<code>{providerPolicy.sensitivity}</code>) requires explicit confirmation
@@ -429,16 +435,11 @@ export default function App() {
             </label>
           </div>
         ) : null}
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <div className="ec-provider-list">
           {providers.map((p) => (
             <div
               key={p.provider_id}
-              style={{
-                border: "1px solid #ddd",
-                borderRadius: 6,
-                padding: 8,
-                background: p.enabled ? "#fff" : "#f5f5f5",
-              }}
+              className={`ec-provider-card ${p.enabled ? "ec-provider-card-enabled" : "ec-provider-card-disabled"}`}
             >
               <label style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
                 <input
@@ -467,12 +468,14 @@ export default function App() {
             </div>
           ))}
         </div>
-        <button type="button" style={{ marginTop: 12 }} onClick={onFanout} disabled={loading}>
-          Run fanout
-        </button>
+        <div className="ec-actions" style={{ marginTop: 12 }}>
+          <button type="button" className="ec-btn ec-btn-primary" onClick={onFanout} disabled={loading}>
+            Run fanout
+          </button>
+        </div>
       </section>
 
-      <section style={cardStyle}>
+      <section className="ec-card">
         <h2>Provider outputs</h2>
         {providerRuns.length === 0 ? (
           <p>No provider runs yet.</p>
@@ -488,7 +491,7 @@ export default function App() {
                   background: pr.status === "error" ? "#fff5f5" : "#fafafa",
                 }}
               >
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                <div className="ec-row-tight" style={{ alignItems: "center" }}>
                   <strong>{pr.provider_id}</strong>
                   <span>({pr.provider_role})</span>
                   <span>{pr.status}</span>
@@ -496,6 +499,7 @@ export default function App() {
                   {pr.output ? (
                     <button
                       type="button"
+                      className="ec-btn"
                       onClick={() => void copyText("output", pr.output ?? "", setError)}
                     >
                       Copy output
@@ -504,6 +508,7 @@ export default function App() {
                   {pr.error ? (
                     <button
                       type="button"
+                      className="ec-btn"
                       onClick={() => void copyText("error", pr.error ?? "", setError)}
                     >
                       Copy error
@@ -511,39 +516,41 @@ export default function App() {
                   ) : null}
                 </div>
                 {pr.output ? (
-                  <pre style={{ whiteSpace: "pre-wrap", fontSize: 13, marginTop: 8 }}>{pr.output}</pre>
+                  <pre className="ec-pre">{pr.output}</pre>
                 ) : null}
                 {pr.error ? (
-                  <pre style={{ color: "crimson", whiteSpace: "pre-wrap", marginTop: 8 }}>{pr.error}</pre>
+                  <pre className="ec-pre ec-pre-error">{pr.error}</pre>
                 ) : null}
               </div>
             ))}
           </div>
         )}
-        <button type="button" style={{ marginTop: 12 }} onClick={onSynthesize} disabled={loading}>
-          Synthesize provider outputs
-        </button>
+        <div className="ec-actions" style={{ marginTop: 12 }}>
+          <button type="button" className="ec-btn ec-btn-primary" onClick={onSynthesize} disabled={loading}>
+            Synthesize provider outputs
+          </button>
+        </div>
       </section>
 
       {synthesis ? (
-        <section style={cardStyle}>
+        <section className="ec-card">
           <h2>Synthesis</h2>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <div>
               <strong>Best answer</strong>
-              <pre style={{ whiteSpace: "pre-wrap" }}>{synthesis.best_answer}</pre>
+              <pre className="ec-pre">{synthesis.best_answer}</pre>
             </div>
             <div>
               <strong>Why</strong>
-              <pre style={{ whiteSpace: "pre-wrap" }}>{synthesis.why}</pre>
+              <pre className="ec-pre">{synthesis.why}</pre>
             </div>
             <div>
               <strong>Important disagreements</strong>
-              <pre style={{ whiteSpace: "pre-wrap" }}>{synthesis.important_disagreements}</pre>
+              <pre className="ec-pre">{synthesis.important_disagreements}</pre>
             </div>
             <div>
               <strong>Missing assumptions</strong>
-              <pre style={{ whiteSpace: "pre-wrap" }}>{synthesis.missing_assumptions}</pre>
+              <pre className="ec-pre">{synthesis.missing_assumptions}</pre>
             </div>
             <div>
               <strong>Confidence</strong> — {synthesis.confidence}
@@ -553,17 +560,18 @@ export default function App() {
             </div>
             <div>
               <strong>Risk</strong>
-              <pre style={{ whiteSpace: "pre-wrap" }}>{synthesis.risk}</pre>
+              <pre className="ec-pre">{synthesis.risk}</pre>
             </div>
             <div>
               <strong>Best next action</strong>
-              <pre style={{ whiteSpace: "pre-wrap" }}>{synthesis.best_next_action}</pre>
+              <pre className="ec-pre">{synthesis.best_next_action}</pre>
             </div>
             <div>
               <strong>Compressed output type</strong> — {synthesis.compressed_output_type}
             </div>
             <button
               type="button"
+              className="ec-btn"
               onClick={() =>
                 void copyText(
                   "synthesis",
@@ -587,23 +595,25 @@ export default function App() {
         </section>
       ) : null}
 
-      <section style={cardStyle}>
+      <section className="ec-card">
         <h2>Implementation Handoff</h2>
         <ImplementationHandoffPanel target={target} onTargetChange={setTarget} task={implementationTask} />
-        <button type="button" style={{ marginTop: 10 }} onClick={onGenerateImplementation} disabled={loading}>
-          Generate Implementation Task
-        </button>
+        <div className="ec-actions" style={{ marginTop: 10 }}>
+          <button type="button" className="ec-btn" onClick={onGenerateImplementation} disabled={loading}>
+            Generate Implementation Task
+          </button>
+        </div>
       </section>
 
-      <section style={cardStyle}>
+      <section className="ec-card">
         <h2>Compression</h2>
-        <button type="button" onClick={onCompress} disabled={loading}>
+        <button type="button" className="ec-btn" onClick={onCompress} disabled={loading}>
           Compress Run to Action
         </button>
         <CompressionPanel result={compression} />
       </section>
 
-      <section style={cardStyle}>
+      <section className="ec-card">
         <h2>Artifacts</h2>
         <ul>
           {artifacts.map((artifact) => (
@@ -614,21 +624,21 @@ export default function App() {
         </ul>
       </section>
 
-      <section style={cardStyle}>
+      <section className="ec-card">
         <h2>Export</h2>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-          <button type="button" onClick={onExportMarkdown} disabled={loading}>
+        <div className="ec-export-actions">
+          <button type="button" className="ec-btn" onClick={onExportMarkdown} disabled={loading}>
             Export Markdown
           </button>
-          <button type="button" onClick={onExportJson} disabled={loading}>
+          <button type="button" className="ec-btn" onClick={onExportJson} disabled={loading}>
             Export JSON
           </button>
         </div>
-        {exportMarkdownText ? <pre style={{ whiteSpace: "pre-wrap" }}>{exportMarkdownText}</pre> : null}
-        {exportJsonText ? <pre style={{ whiteSpace: "pre-wrap" }}>{exportJsonText}</pre> : null}
+        {exportMarkdownText ? <pre className="ec-pre">{exportMarkdownText}</pre> : null}
+        {exportJsonText ? <pre className="ec-pre">{exportJsonText}</pre> : null}
       </section>
 
-      {error ? <p style={{ color: "crimson" }}>Error: {error}</p> : null}
+      {error ? <p className="ec-error-banner">Error: {error}</p> : null}
     </main>
   );
 }

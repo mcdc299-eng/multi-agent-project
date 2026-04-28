@@ -1,0 +1,218 @@
+/* Slice 7: responsive layout for desktop and phone / private network use */
+
+.ec-app {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 16px;
+  font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.45;
+  box-sizing: border-box;
+}
+
+.ec-app *,
+.ec-app *::before,
+.ec-app *::after {
+  box-sizing: inherit;
+}
+
+.ec-app h1 {
+  font-size: clamp(1.25rem, 4vw, 1.65rem);
+  line-height: 1.2;
+  margin: 0 0 0.5rem;
+}
+
+.ec-app h2 {
+  font-size: clamp(1.05rem, 3.5vw, 1.25rem);
+  margin: 0 0 0.5rem;
+}
+
+.ec-intro {
+  font-size: 0.95rem;
+  margin: 0 0 1rem;
+}
+
+.ec-card {
+  border: 1px solid #ccc;
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+.ec-access-panel {
+  border: 1px solid #94a3b8;
+  background: #f1f5f9;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  font-size: 0.9rem;
+}
+
+.ec-access-panel strong {
+  display: block;
+  margin-bottom: 6px;
+}
+
+.ec-access-panel dl {
+  margin: 0;
+  display: grid;
+  gap: 4px 12px;
+  grid-template-columns: auto 1fr;
+}
+
+.ec-access-panel dt {
+  margin: 0;
+  color: #475569;
+}
+
+.ec-access-panel dd {
+  margin: 0;
+  word-break: break-all;
+}
+
+.ec-access-warn {
+  margin: 8px 0 0;
+  padding: 8px;
+  background: #fff7ed;
+  border: 1px solid #fdba74;
+  border-radius: 6px;
+  color: #9a3412;
+  font-size: 0.85rem;
+}
+
+.ec-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 8px;
+}
+
+.ec-row-tight {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.ec-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+@media (min-width: 540px) {
+  .ec-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: stretch;
+  }
+}
+
+.ec-btn {
+  min-height: 44px;
+  padding: 10px 14px;
+  font-size: 1rem;
+  border-radius: 6px;
+  border: 1px solid #64748b;
+  background: #fff;
+  cursor: pointer;
+}
+
+.ec-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ec-btn-primary {
+  background: #1e293b;
+  color: #fff;
+  border-color: #1e293b;
+}
+
+@media (min-width: 540px) {
+  .ec-btn {
+    width: auto;
+  }
+}
+
+@media (max-width: 539px) {
+  .ec-btn {
+    width: 100%;
+  }
+}
+
+.ec-textarea,
+.ec-app textarea {
+  width: 100%;
+  min-height: 120px;
+  margin-top: 8px;
+  padding: 10px;
+  font-size: 16px;
+  line-height: 1.4;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  resize: vertical;
+}
+
+.ec-provider-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ec-provider-card {
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  padding: 10px;
+}
+
+.ec-provider-card-disabled {
+  background: #f5f5f5;
+}
+
+.ec-provider-card-enabled {
+  background: #fff;
+}
+
+.ec-export-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (min-width: 540px) {
+  .ec-export-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+}
+
+.ec-pre {
+  white-space: pre-wrap;
+  font-size: 0.9rem;
+  margin-top: 8px;
+  overflow-x: auto;
+}
+
+.ec-pre-error {
+  color: crimson;
+}
+
+.ec-external-warn {
+  border: 1px solid #c9a227;
+  background: #fffbeb;
+  border-radius: 6px;
+  padding: 10px;
+  margin-bottom: 8px;
+}
+
+.ec-error-banner {
+  color: crimson;
+  margin-top: 12px;
+}
+
+.ec-run-list {
+  padding-left: 1.25rem;
+  margin: 8px 0 0;
+}
