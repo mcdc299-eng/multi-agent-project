@@ -15,6 +15,8 @@ def fixture_runtime(client, monkeypatch):
     async def fake(state, method, path, payload=None, *, total):
         if method == "GET":
             return {"models":[{"model":"alpha:1b"},{"model":"beta:1b"}]}
+        if path == "/api/show":
+            return {"capabilities":["completion"]}
         prompt=payload["messages"][1]["content"]
         model=payload["model"]
         calls.append((model,prompt))
@@ -93,6 +95,8 @@ def test_concurrency_bounded_and_timeout(client,monkeypatch):
         nonlocal active,peak
         if method=="GET":
             return {"models":[{"model":"alpha:1b"},{"model":"beta:1b"}]}
+        if path == "/api/show":
+            return {"capabilities":["completion"]}
         active+=1;peak=max(peak,active)
         try:
             await asyncio.sleep(.16)
@@ -119,6 +123,8 @@ def test_cancel_active_room_prevents_queued_calls(client,monkeypatch):
     async def fake(state,method,path,payload=None,*,total):
         if method=="GET":
             return {"models":[{"model":"alpha:1b"},{"model":"beta:1b"}]}
+        if path == "/api/show":
+            return {"capabilities":["completion"]}
         calls.append(payload["model"]);began.set()
         await asyncio.sleep(10)
         return {"message":{"content":"should not persist"}}

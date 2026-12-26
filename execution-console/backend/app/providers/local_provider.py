@@ -20,6 +20,8 @@ LocalBackend = Literal["ollama", "openai-compatible"]
 _MAX_RESPONSE = 2 * 1024 * 1024
 _MAX_MODELS = 128
 # Ollama's signed-in cloud model aliases must never be treated as local weights.
+# Known embedding-only families are excluded even from older persisted settings.
+_EMBEDDING_MODEL = re.compile(r"(?:^|[/])(?:all-minilm|nomic-embed[^/:]*|mxbai-embed[^/:]*|snowflake-arctic-embed[^/:]*|bge-(?:small|base|large|m3)[^/:]*|embeddinggemma[^/:]*|qwen3-embedding[^/:]*|e5-[^/:]*|gte-[^/:]*|jina-embeddings[^/:]*)(?:$|[:/])", re.IGNORECASE)
 _CLOUD_MODEL = re.compile(r"(?:^|[:/._-])cloud(?:$|[:/._-])", re.IGNORECASE)
 
 
@@ -77,7 +79,7 @@ def _safe_model(name: Any) -> bool:
     return (
         isinstance(name, str) and 0 < len(name) <= 200 and name == name.strip()
         and all(ord(c) >= 32 and ord(c) != 127 for c in name)
-        and not _CLOUD_MODEL.search(name)
+        and not _CLOUD_MODEL.search(name) and not _EMBEDDING_MODEL.search(name)
     )
 
 
@@ -94,6 +96,7 @@ def get_local_state() -> LocalState:
     state = LocalState.model_validate_json(row["state"])
     # Revalidate stored settings in case the database was edited outside the app.
     state.base_url = normalize_base_url(state.base_url, state.backend)
+    state.models = [entry for entry in state.models if _safe_model(entry.model) and entry.provider_id == _model_id(state, entry.model)]
     return state
 
 
@@ -137,6 +140,20 @@ async def _request_json(state: LocalState, method: str, path: str, payload: dict
     return obj
 
 
+def _supports_chat_metadata(item: dict) -> bool:
+    """Explicit capability metadata takes precedence; old servers may omit it."""
+    capabilities = item.get("capabilities")
+    if isinstance(capabilities, list) and capabilities:
+        return any(cap in ("completion", "chat", "text-generation") for cap in capabilities)
+    details = item.get("details") or {}
+    if isinstance(details, dict):
+        family = str(details.get("family", "")).lower()
+        if family in {"bert", "nomic-bert", "nomic_bert", "xlm-roberta", "modernbert"}:
+            return False
+    task = item.get("task") or item.get("type")
+    return task not in ("embedding", "embeddings", "text-embedding", "rerank", "reranker")
+
+
 def _extract_models(state: LocalState, body: dict) -> list[LocalModel]:
     entries = body.get("models" if state.backend == "ollama" else "data")
     if not isinstance(entries, list):
@@ -148,7 +165,7 @@ def _extract_models(state: LocalState, body: dict) -> list[LocalModel]:
         if item.get("remote_model") or item.get("remote_host"):
             continue
         name = (item.get("model") or item.get("name")) if state.backend == "ollama" else item.get("id")
-        if _safe_model(name):
+        if _safe_model(name) and _supports_chat_metadata(item):
             pid = _model_id(state, name)
             found[pid] = LocalModel(provider_id=pid, model=name, display_name=name)
             if len(found) >= _MAX_MODELS:
@@ -161,9 +178,37 @@ async def discover_local_models() -> LocalState:
     state = initial.model_copy(deep=True)
     try:
         body = await _request_json(state, "GET", "/api/tags" if state.backend == "ollama" else "/v1/models", total=5.0)
-        state.models = _extract_models(state, body)
+        candidates = _extract_models(state, body)
+        if state.backend == "ollama":
+            # /api/tags lists all installed models, including embeddings. /api/show
+            # exposes completion capability without loading weights or sending prompts.
+            # Bound simultaneous metadata requests and overall discovery time.
+            gate = asyncio.Semaphore(8)
+            async def verify(entry: LocalModel) -> LocalModel | None:
+                async with gate:
+                    try:
+                        info = await _request_json(state, "POST", "/api/show", {"model": entry.model}, total=2.0)
+                    except (httpx.HTTPError, TimeoutError, ValueError):
+                        return None  # unavailable: do not advertise an unverified model
+                    if info.get("remote_model") or info.get("remote_host"):
+                        return None
+                    return entry if _supports_chat_metadata(info) else None
+            tasks = [asyncio.create_task(verify(entry)) for entry in candidates]
+            try:
+                done, pending = await asyncio.wait(tasks, timeout=10.0) if tasks else (set(), set())
+                verified = [task.result() for task in tasks if task in done]
+                state.models = [entry for entry in verified if entry is not None]
+            finally:
+                for task in tasks:
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+        else:
+            # OpenAI-compatible /v1/models has no standard capabilities field.
+            # Use provided metadata and known exclusions; connection test remains available.
+            state.models = candidates
         state.connected = True
-        state.error = None if state.models else "Connected, but no eligible local models are installed."
+        state.error = None if state.models else "Connected, but no eligible chat models were discovered. Embedding-only models are excluded; refresh after installing a chat model."
     except (httpx.HTTPError, TimeoutError, ValueError):
         state.connected = False
         state.error = "Local runtime unavailable. Start it on the configured port, then discover again."

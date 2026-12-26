@@ -36,7 +36,7 @@ jobs:
         run: python scripts/verify_backend.py
 
   frontend:
-    name: Frontend production build
+    name: Frontend tests and production build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -54,6 +54,9 @@ jobs:
 
       - name: Install locked frontend dependencies
         run: npm ci
+
+      - name: Run frontend tests
+        run: npm test
 
       - name: Build frontend for production
         run: npm run build

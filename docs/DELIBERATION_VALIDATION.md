@@ -15,3 +15,11 @@ December 26, 2026; Python/FastAPI backend and React/Vite frontend in cloud devel
 Use `python -m pytest -q` and `python scripts/verify_backend.py` from the backend folder, and `npm ci && npm run build` from the frontend folder. See [reviewer demo](REVIEWER_DEMO.md) for the complete local workflow.
 
 Cancellation stops application-side waiting and queued dispatch; an inference server may not stop generation immediately. No hidden reasoning is shown. Hosted rates and local energy use are not estimated.
+
+## Windows feedback and chat refinements (2026-12-26)
+
+The operator reported one Windows session with successful local llama3.2:3b and deepseek-r1:8b replies, followed by successful llama3.2 synthesis. The supplied activity record also showed immediate failures using all-minilm:latest, an embedding-only model. This is operator-reported evidence, not an independently reproduced model-quality evaluation.
+
+The follow-up excludes known embeddings from stored and refreshed model choices, checks Ollama capability metadata, renders model Markdown without raw HTML or automatic external image loads, and moves manual deliberation controls next to the activity panel. Historical failed calls remain visible and are excluded from further discussion and synthesis.
+
+Cloud regression checks: 116 backend tests, mock-only backend verification, three frontend tests, and production frontend build passed. The frontend tests cover Markdown structure, unsafe HTML and URL handling, and exclusion of failed/removed participants from previous turns. The revised layout and model discovery still need a Windows browser/runtime check. Actual screenshots have not been captured here.

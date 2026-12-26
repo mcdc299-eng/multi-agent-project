@@ -25,6 +25,8 @@ import {
   synthesizeRun,
 } from "./api";
 import { CompressionPanel } from "./components/CompressionPanel";
+import { eligibleTurnParticipants } from "./roomParticipants";
+import { MarkdownResponse } from "./components/MarkdownResponse";
 import { CopyButton } from "./components/CopyButton";
 import { ImplementationHandoffPanel } from "./components/ImplementationHandoffPanel";
 import { RawAskInput } from "./components/RawAskInput";
@@ -413,7 +415,7 @@ export default function App() {
   const makeRequest = (action: DeliberationAction): OrchestrationRequest => {
     const ids = action === "start"
       ? selectedProviderIds
-      : [...new Set(providerRuns.map(r => r.provider_id))];
+      : eligibleTurnParticipants(providerRuns, providers).map(r => r.provider_id);
     const chosenSynth = action === "start" ? synthesizerId : turnSynthesizerId || synthesizerId;
     const synth = ids.includes(chosenSynth) ? chosenSynth : ids[0] ?? null;
     return {
@@ -678,7 +680,13 @@ export default function App() {
       } finally {
         if (!cancelled) {
           setLocalBusy(false);
-          try { setProviders(await listProviders()); await refreshRuns(); }
+          try {
+            const caps = await listProviders();
+            if (cancelled) return;
+            setProviders(caps);
+            setSelectedProviderIds(prev => prev.filter(id => caps.some(c => c.provider_id === id)));
+            await refreshRuns();
+          }
           catch (err) { setError(err instanceof Error ? err.message : "Failed to load providers"); }
         }
       }
@@ -877,6 +885,10 @@ export default function App() {
         ? [{ run: currentRun, provider_runs: providerRuns }]
         : [];
 
+  const turnParticipants = displayTurns.find(bundle => bundle.run.id === currentRunId)?.provider_runs ?? providerRuns;
+  const currentParticipants = eligibleTurnParticipants(turnParticipants, providers);
+  const unavailableParticipants = new Set(turnParticipants.map(r => r.provider_id)).size - currentParticipants.length;
+  const successfulParticipants = currentParticipants.length;
   const selectedAgentCount = selectedProviderIds.length;
   const behaviorLabel = ROOM_BEHAVIORS.find((r) => r.value === chatMode)?.roomLabel ?? "";
   const roomSummary = `${selectedProviderIds.length ? selectedProviderIds.map(providerDisplayName).join(", ") : "No models selected"} · ${behaviorLabel} · ${sensitivity}`;
@@ -902,7 +914,7 @@ export default function App() {
 
       <section className="ec-local-setup">
         <div className="ec-settings-title"><h3>Local models</h3><span className={localState?.connected ? "ec-online" : "ec-muted"}>{localBusy ? "Checking…" : localState?.connected ? "Connected" : "Not connected"}</span></div>
-        <p className="ec-help">Use a trusted local-only runtime on the backend computer; never point it at a cloud proxy. No hosted connection is required.</p>
+        <p className="ec-help">Use a trusted local-only runtime on the backend computer; never point it at a cloud proxy. No hosted connection is required. Only chat-capable models are offered here; embedding-only models are not conversation participants.</p>
         <label className="ec-input-wrap"><span className="ec-label">Runtime</span>
           <select className="ec-select" value={localBackend} disabled={localBusy || loading} onChange={e => { const value = e.target.value as LocalBackend; setLocalBackend(value); setLocalUrl(value === "ollama" ? "http://127.0.0.1:11434" : "http://127.0.0.1:1234"); }}>
             <option value="ollama">Ollama</option><option value="openai-compatible">OpenAI-compatible local server</option>
@@ -910,8 +922,9 @@ export default function App() {
         </label>
         <label className="ec-input-wrap"><span className="ec-label">Local endpoint</span><input className="ec-input" value={localUrl} onChange={e => setLocalUrl(e.target.value)} disabled={localBusy || loading}/></label>
         <div className="ec-actions"><button className="ec-btn ec-btn-primary" type="button" onClick={() => void refreshLocal(true)} disabled={localBusy || loading}>Save &amp; discover</button><button className="ec-btn ec-btn-secondary" type="button" onClick={() => void refreshLocal()} disabled={localBusy || loading}>Refresh models</button></div>
+        <p className="ec-help">Refresh models checks the saved local runtime for newly installed or removed chat models. Save &amp; discover applies endpoint changes first. Neither runs an inference task.</p>
         {localError ? <p className="ec-help" role="status">{localError}</p> : null}
-        {localState?.models.length ? <><label className="ec-input-wrap"><span className="ec-label">Test a discovered model</span><select className="ec-select" value={localTestId} disabled={localBusy || loading} onChange={e => setLocalTestId(e.target.value)}>{localState.models.map(m => <option key={m.provider_id} value={m.provider_id}>{m.display_name}</option>)}</select></label><button type="button" className="ec-btn ec-btn-secondary" onClick={() => void runLocalTest()} disabled={localBusy || !localTestId || loading}>Test connection</button></> : <p className="ec-help">No models discovered yet. Install or start your model runtime, then refresh.</p>}
+        {localState?.models.length ? <><label className="ec-input-wrap"><span className="ec-label">Test a discovered model</span><select className="ec-select" value={localTestId} disabled={localBusy || loading} onChange={e => setLocalTestId(e.target.value)}>{localState.models.map(m => <option key={m.provider_id} value={m.provider_id}>{m.display_name}</option>)}</select></label><button type="button" className="ec-btn ec-btn-secondary" onClick={() => void runLocalTest()} disabled={localBusy || !localTestId || loading}>Test connection</button></> : <p className="ec-help">No chat-capable models discovered yet. Install or start a generative model in your runtime, then refresh.</p>}
         {localTest ? <p className="ec-help" role="status">{localTest.status === "success" ? "Test succeeded" : "Test failed"}{localTest.latency_ms != null ? ` · ${localTest.latency_ms} ms` : ""}{localTest.error ? `: ${localTest.error}` : ""}</p> : null}
         <button className="ec-btn ec-btn-ghost" type="button" onClick={() => applyAgentPreset("balanced")} disabled={loading || localBusy}>Use mock demo instead</button>
       </section>
@@ -944,7 +957,7 @@ export default function App() {
         <label className="ec-input-wrap"><span className="ec-label">Timeout per call (s)</span><input className="ec-select" type="number" min={10} max={300} value={timeoutSeconds || ""} disabled={loading || isRoomActive || pendingAgentSend} onChange={e=>setTimeoutSeconds(Number(e.target.value))} onBlur={()=>setTimeoutSeconds(v=>Math.max(10,Math.min(300,Math.round(v || 10))))}/></label>
         <label className="ec-input-wrap"><span className="ec-label">Maximum peer rounds</span><select className="ec-select" value={maxRounds} disabled={loading || isRoomActive || pendingAgentSend} onChange={e=>setMaxRounds(Number(e.target.value))}>{[1,2,3,4,5].map(v=><option key={v}>{v}</option>)}</select></label>
       </div>
-      <p className="ec-help">Discussion and synthesis on a completed turn use that turn's original participants. Choose its synthesis model beside the result controls. For local GPUs, one concurrent call is safest.</p>
+      <p className="ec-help">Discussion and synthesis on a completed turn use successful replies from that turn's available original participants. Choose its synthesis model in the Room & activity sidebar. For local GPUs, one concurrent call is safest.</p>
       <label className="ec-input-wrap">
         <span className="ec-label">Room preset</span>
         <select
@@ -1188,10 +1201,10 @@ export default function App() {
 
   const advancedSection = (
     <details className="ec-sidebar-advanced">
-      <summary className="ec-sidebar-advanced-summary">Advanced tools</summary>
+      <summary className="ec-sidebar-advanced-summary">Workflow &amp; export tools</summary>
       <div className="ec-sidebar-advanced-body">
         <p className="ec-help">
-          Structured prompt, compression, handoff, formal completion, exports. Technical ids may appear below.
+          Optional tools for turning the current conversation into a structured prompt, implementation task, or action summary; reviewing and recording a decision; and exporting saved work. You do not need these to chat or discuss.
         </p>
         <h3 className="ec-advanced-h">Prompt (reframed)</h3>
         <ReframedPromptPanel reframe={reframe} editablePrompt={editablePrompt} onPromptChange={setEditablePrompt} />
@@ -1322,8 +1335,9 @@ export default function App() {
           onClick={() => void refreshRuns()}
           disabled={loading || isRoomActive}
         >
-          Refresh
+          Refresh chat history
         </button>
+        <p className="ec-sidebar-refresh-help">Reloads saved chats. Does not rerun models or erase messages.</p>
 
         <nav className="ec-sidebar-chats" aria-label="Recent chats">
           {runs.length === 0 ? (
@@ -1372,7 +1386,7 @@ export default function App() {
         <button className="ec-icon-btn" type="button" aria-expanded={navOpen} onClick={() => setNavOpen(v => !v)} aria-label="Toggle chat menu">☰</button>
         <div className="ec-topbar-title"><strong>Multi-Agent Chat</strong><span>{localState?.connected ? "Local runtime connected" : "Local-first workspace"}</span></div>
         <button className="ec-btn ec-btn-ghost ec-top-control" type="button" onClick={() => setAgentRoomOpen(true)}>Settings</button>
-        <button className="ec-btn ec-btn-ghost ec-top-control" type="button" aria-expanded={activityOpen} onClick={() => setActivityOpen(v => !v)}>Activity</button>
+        <button className="ec-btn ec-btn-ghost ec-top-control" type="button" aria-expanded={activityOpen} onClick={() => setActivityOpen(v => !v)}>Room &amp; activity</button>
       </header>
       <div className="ec-chat-grid">
       <div className="ec-main">
@@ -1440,7 +1454,7 @@ export default function App() {
                                   {pr.error ? agentFriendlyError(name, pr.error) : `${name} had an issue.`}
                                 </p>
                               ) : (
-                                <div className="ec-participant-body">{pr.output}</div>
+                                <MarkdownResponse className="ec-participant-body" text={pr.output ?? ""} />
                               )}
                               <p className="ec-participant-meta">{metricsText(pr)} · {pr.status}</p>
                               {isErr && pr.error ? (
@@ -1474,7 +1488,7 @@ export default function App() {
                           <div className="ec-participant-head"><span className="ec-participant-name">{msg.phase === "peer_review" ? `Peer review · round ${msg.round_index}` : "Model synthesis"} · {msg.model ?? providerDisplayName(msg.provider_id)}</span>
                             {msg.output && <CopyButton label="text" text={msg.output} onError={setError} className="ec-btn ec-btn-ghost ec-btn-tiny"/>}
                           </div>
-                          {msg.output && <div className="ec-participant-body">{msg.output}</div>}
+                          {msg.output && <MarkdownResponse className="ec-participant-body" text={msg.output} />}
                           {msg.error && <p className="ec-participant-error">{msg.error}</p>}
                           <p className="ec-participant-meta">{msg.status} · {metricsText(msg)}</p>
                         </article>
@@ -1482,32 +1496,26 @@ export default function App() {
                       {isLastTurn && (
                         <>
                         {currentDeliberation?.cancelled && <p className="ec-help" role="status">Room stopped. Completed results are retained.</p>}
-                        <div className="ec-deliberation-controls">
-                          <span className="ec-muted">Peer rounds: {currentDeliberation?.round_count ?? 0}/{maxRounds}</span>
-                          {prs.length > 0 && <label className="ec-input-wrap ec-turn-synth-select"><span className="ec-label">Synthesis model</span><select aria-label="Synthesizer for this turn" className="ec-select" value={prs.some(r=>r.provider_id === (turnSynthesizerId || synthesizerId)) ? turnSynthesizerId || synthesizerId : prs[0].provider_id} disabled={loading || isRoomActive || pendingAgentSend} onChange={e=>setTurnSynthesizerId(e.target.value)}>{[...new Set(prs.map(r=>r.provider_id))].map(id=><option key={id} value={id}>{providerDisplayName(id)}</option>)}</select></label>}
-                          <button className="ec-btn ec-btn-secondary" type="button" disabled={loading || isRoomActive || pendingAgentSend || !currentDeliberation || prs.filter(r => ["success","ok"].includes(r.status) && r.output).length < 2 || (currentDeliberation.round_count >= maxRounds)} onClick={() => void onRoomAction("discuss")}>Discuss again</button>
-                          <button className="ec-btn ec-btn-secondary" type="button" disabled={loading || isRoomActive || pendingAgentSend || !currentDeliberation || !prs.some(r => ["success","ok"].includes(r.status) && r.output)} onClick={() => void onRoomAction("synthesize")}>Synthesize</button>
-                        </div>
                         <details className="ec-joint-simple">
                           <summary className="ec-joint-role">Legacy extractive summary (not model synthesis)</summary>
                           {synthesis ? (
                             <>
-                              <div className="ec-joint-main">{synthesis.best_answer}</div>
+                              <MarkdownResponse className="ec-joint-main" text={synthesis.best_answer} />
                               <details className="ec-joint-fold">
                                 <summary>Key reasons</summary>
-                                <div className="ec-joint-text">{synthesis.why}</div>
+                                <MarkdownResponse className="ec-joint-text" text={synthesis.why} />
                                 {synthesis.missing_assumptions ? (
-                                  <div className="ec-joint-text">{synthesis.missing_assumptions}</div>
+                                  <MarkdownResponse className="ec-joint-text" text={synthesis.missing_assumptions} />
                                 ) : null}
                               </details>
                               <details className="ec-joint-fold">
                                 <summary>Disagreements &amp; caveats</summary>
-                                <div className="ec-joint-text">{synthesis.important_disagreements}</div>
-                                <div className="ec-joint-text">{synthesis.risk}</div>
+                                <MarkdownResponse className="ec-joint-text" text={synthesis.important_disagreements} />
+                                <MarkdownResponse className="ec-joint-text" text={synthesis.risk} />
                               </details>
                               <div className="ec-joint-next">
                                 <span className="ec-joint-next-label">Next step</span>
-                                <div className="ec-joint-text">{synthesis.best_next_action}</div>
+                                <MarkdownResponse className="ec-joint-text" text={synthesis.best_next_action} />
                               </div>
                               <details className="ec-joint-fold">
                                 <summary>Technical</summary>
@@ -1530,7 +1538,7 @@ export default function App() {
                               />
                             </>
                           ) : savedJointMarkdown ? (
-                            <pre className="ec-msg-pre ec-msg-pre-plain">{savedJointMarkdown}</pre>
+                            <MarkdownResponse text={savedJointMarkdown} />
                           ) : (
                             <p className="ec-muted ec-joint-empty">No legacy extractive summary yet.</p>
                           )}
@@ -1605,8 +1613,22 @@ export default function App() {
           </div>
         </div>
       </div>
-      {activityOpen && <aside className="ec-activity-panel" aria-label="Agent activity">
-        <div className="ec-activity-header"><div><h2>Agent activity</h2><p className="ec-help">Recorded runtime events</p></div><button className="ec-icon-btn" type="button" onClick={() => setActivityOpen(false)} aria-label="Close activity panel">×</button></div>
+      {activityOpen && <aside className="ec-activity-panel" aria-label="Room controls and agent activity">
+        <div className="ec-activity-header"><div><h2>Room &amp; activity</h2><p className="ec-help">Manage the current turn</p></div><button className="ec-icon-btn" type="button" onClick={() => setActivityOpen(false)} aria-label="Close room and activity panel">×</button></div>
+        <section className="ec-deliberation-controls" aria-label="Current turn controls">
+          <h2>Room controls</h2>
+          {currentRunId ? <>
+            <span className="ec-muted">Peer rounds: {currentDeliberation?.round_count ?? 0}/{maxRounds}</span>
+            {currentParticipants.length > 0 && <label className="ec-input-wrap ec-turn-synth-select"><span className="ec-label">Synthesis model</span><select aria-label="Synthesizer for this turn" className="ec-select" value={currentParticipants.some(r=>r.provider_id === (turnSynthesizerId || synthesizerId)) ? turnSynthesizerId || synthesizerId : currentParticipants[0].provider_id} disabled={loading || isRoomActive || pendingAgentSend} onChange={e=>setTurnSynthesizerId(e.target.value)}>{[...new Set(currentParticipants.map(r=>r.provider_id))].map(id=><option key={id} value={id}>{providerDisplayName(id)}</option>)}</select></label>}
+            <button className="ec-btn ec-btn-secondary" type="button" disabled={loading || isRoomActive || pendingAgentSend || !currentDeliberation || successfulParticipants < 2 || (currentDeliberation.round_count >= maxRounds)} onClick={() => void onRoomAction("discuss")}>Discuss again</button>
+            <button className="ec-btn ec-btn-secondary" type="button" disabled={loading || isRoomActive || pendingAgentSend || !currentDeliberation || successfulParticipants === 0} onClick={() => void onRoomAction("synthesize")}>Synthesize</button>
+            {unavailableParticipants > 0 && <p className="ec-help">{unavailableParticipants} prior model(s) are unavailable or did not answer successfully; they will not participate in another round.</p>}
+            <p className="ec-help">{currentDeliberation?.round_count != null && currentDeliberation.round_count >= maxRounds ? "Peer round limit reached. Change the limit in Settings if you want more rounds." : successfulParticipants < 2 ? "Discuss requires at least two successful model replies." : "Discuss again adds one peer-review round. Synthesize asks the selected model to combine replies and reviews."}</p>
+          </> : <p className="ec-help">Send a message to use discussion and synthesis.</p>}
+        </section>
+        <section className="ec-activity-events" aria-label="Agent activity">
+        <h2>Agent activity</h2>
+        <p className="ec-help">Recorded runtime events</p>
         {activityError ? <p className="ec-help" role="status">Activity could not be loaded.</p> : null}
         {!activity.length && !activityError && <p className="ec-help">Send a message to see actual model task events here. Earlier runs may have no activity record.</p>}
         <ol className="ec-activity-list" aria-live="polite">
@@ -1616,6 +1638,7 @@ export default function App() {
             {event.detail ? <p>{event.detail}</p> : null}
           </li>)}
         </ol>
+        </section>
       </aside>}
       </div></div>
 

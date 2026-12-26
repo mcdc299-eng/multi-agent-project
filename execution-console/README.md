@@ -10,7 +10,7 @@ The current branch adds local Ollama and local OpenAI-compatible adapters, a per
 | --- | --- |
 | GET /local-models | Saved runtime settings and last discovered models |
 | PUT /local-models/settings | Configure loopback backend and URL |
-| POST /local-models/discover | Refresh installed models |
+| POST /local-models/discover | Refresh eligible chat models; exclude known embeddings and check Ollama model capabilities |
 | POST /local-models/test | Synthetic one-model reply test |
 | GET /runs/{id}/activity | Recent actual agent lifecycle events |
 

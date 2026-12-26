@@ -28,8 +28,10 @@ def _fake_ollama(monkeypatch):
         if path == "/api/tags":
             return {"models": [
                 {"model": "qwen3:8b"}, {"name": "llama3.2:3b"},
-                {"name": "gemma4:cloud"}, {"name": "remote-alias", "remote_host": "https://ollama.com"},
+                {"name": "gemma4:cloud"}, {"name": "all-minilm:latest"}, {"name": "custom-vector:latest"}, {"name": "remote-alias", "remote_host": "https://ollama.com"},
             ]}
+        if path == "/api/show":
+            return {"capabilities": ["embedding"] if payload["model"] == "custom-vector:latest" else ["completion"]}
         assert path == "/api/chat"
         return {"message": {"content": "<think>DO_NOT_DISPLAY_PRIVATE_TRACE</think>Local final answer", "thinking": "DO_NOT_DISPLAY_SEPARATE_TRACE"}}
     monkeypatch.setattr(local_provider, "_request_json", fake)
@@ -66,7 +68,9 @@ def test_ollama_discovery_persistence_test_and_fanout(client, monkeypatch):
     events = client.get(f"/runs/{run_id}/activity").json()["events"]
     assert [e["stage"] for e in events] == ["queued", "queued", "running", "succeeded", "running", "succeeded", "fanout_complete"]
     assert all("DO_NOT_DISPLAY" not in str(e) and "Synthetic local question" not in str(e) for e in events)
-    assert [p[2] for p in requests] == ["/api/tags", "/api/chat", "/api/chat", "/api/chat"]
+    assert [p[2] for p in requests].count("/api/show") == 3
+    assert [p[2] for p in requests].count("/api/chat") == 3
+    assert not any(p[3] and p[3].get("model") == "all-minilm:latest" for p in requests)
     syn = client.post(f"/runs/{run_id}/synthesize").json()
     assert syn["confidence"] == "Not measured."
     assert "not additional model deliberation" in syn["best_answer"]
@@ -107,6 +111,8 @@ def test_running_activity_is_observable_before_response(client, monkeypatch):
     async def fake(state, method, path, payload=None, *, total):
         if path == "/api/tags":
             return {"models": [{"model": "fake:1b"}]}
+        if path == "/api/show":
+            return {"capabilities": ["completion"]}
         began.set()
         until = time.monotonic() + 3
         while not release.is_set() and time.monotonic() < until:
@@ -155,6 +161,9 @@ def test_actual_loopback_http_protocol_and_restart(client):
             payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             seen.append(self.path)
             assert payload["model"] == "fixture:1b"
+            if self.path == "/api/show":
+                self.reply({"capabilities": ["completion"]})
+                return
             assert payload["stream"] is False
             self.reply({"message": {"content": "Fixture final answer", "thinking": "never render"}})
 
@@ -174,7 +183,7 @@ def test_actual_loopback_http_protocol_and_restart(client):
         rid = _run(client)
         f = client.post(f"/runs/{rid}/fanout", json={"selected_providers": [pid]}).json()
         assert f["provider_runs"][0]["output"] == "Fixture final answer"
-        assert seen == ["/api/tags", "/api/chat", "/api/chat"]
+        assert seen == ["/api/tags", "/api/show", "/api/chat", "/api/chat"]
         assert client.get("/local-models").json() == state
         assert client.get(f"/runs/{rid}/provider-runs").json()[0]["output"] == "Fixture final answer"
     finally:
@@ -209,3 +218,30 @@ def test_redirect_not_followed(client):
         server.shutdown()
         worker.join(2)
         server.server_close()
+
+
+def test_old_embedding_selection_is_removed_and_never_called(client, monkeypatch):
+    from app.db import get_connection
+    state = local_provider.LocalState(connected=True)
+    name = "all-minilm:latest"
+    pid = local_provider._model_id(state, name)
+    state.models = [local_provider.LocalModel(provider_id=pid, model=name, display_name=name)]
+    with get_connection() as conn:
+        conn.execute("INSERT INTO local_model_settings(id,state) VALUES(1,?)", (state.model_dump_json(),))
+        conn.commit()
+    async def never(*args, **kwargs):
+        pytest.fail("Embedding-only model was invoked")
+    monkeypatch.setattr(local_provider, "_request_json", never)
+    assert client.get("/local-models").json()["models"] == []
+    assert all(p["provider_id"] != pid for p in client.get("/providers").json())
+    assert client.post("/local-models/test", json={"provider_id": pid}).json()["status"] == "error"
+
+
+def test_compatible_metadata_excludes_embedding_models(client, monkeypatch):
+    async def fake(state, method, path, payload=None, *, total):
+        assert path == "/v1/models"
+        return {"data":[{"id":"chat-model"}, {"id":"all-minilm:latest"}, {"id":"vector-only","capabilities":["embedding"]}, {"id":"ranker","type":"reranker"}]}
+    monkeypatch.setattr(local_provider, "_request_json", fake)
+    client.put("/local-models/settings", json={"backend":"openai-compatible","base_url":"http://127.0.0.1:1234"})
+    state = client.post("/local-models/discover").json()
+    assert [entry["model"] for entry in state["models"]] == ["chat-model"]
