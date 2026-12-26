@@ -9,13 +9,41 @@ from app.models import (
     WarningLevel,
 )
 
+_SENSITIVITY_RANK: dict[Sensitivity, int] = {
+    "shareable": 0,
+    "project-related": 1,
+    "work-related": 2,
+    "private": 3,
+    "sensitive": 4,
+}
+
+
+def effective_sensitivity(run: RunRecord) -> Sensitivity:
+    """Return the strictest classification in this run's complete parent lineage."""
+    from app.services.run_store import get_run
+
+    sensitivity = run.sensitivity
+    parent_id = run.parent_run_id
+    visited = {run.id}
+    while parent_id and parent_id not in visited:
+        visited.add(parent_id)
+        parent = get_run(parent_id)
+        if _SENSITIVITY_RANK[parent.sensitivity] > _SENSITIVITY_RANK[sensitivity]:
+            sensitivity = parent.sensitivity
+        parent_id = parent.parent_run_id
+    return sensitivity
+
 
 def requires_external_confirmation(sensitivity: Sensitivity) -> bool:
     """True when external-network providers require explicit fanout confirmation."""
     return sensitivity in ("work-related", "private", "sensitive")
 
 
-def evaluate_single_provider_policy(run: RunRecord, cap: ProviderCapability) -> ProviderPolicyDecision:
+def evaluate_single_provider_policy(
+    run: RunRecord,
+    cap: ProviderCapability,
+    sensitivity: Sensitivity | None = None,
+) -> ProviderPolicyDecision:
     """
     Per-provider policy for external fanout. Does not call providers or read API keys.
     """
@@ -28,7 +56,7 @@ def evaluate_single_provider_policy(run: RunRecord, cap: ProviderCapability) -> 
             warning_level="none",
         )
 
-    sens: Sensitivity = run.sensitivity
+    sens: Sensitivity = sensitivity or effective_sensitivity(run)
     if sens in ("shareable", "project-related"):
         wl: WarningLevel = "info" if sens == "project-related" else "none"
         return ProviderPolicyDecision(
@@ -78,6 +106,7 @@ def evaluate_single_provider_policy(run: RunRecord, cap: ProviderCapability) -> 
 def evaluate_provider_policy(run: RunRecord, selected_provider_ids: list[str]) -> ProviderPolicyResponse:
     from app.providers.registry import get_provider
 
+    sensitivity = effective_sensitivity(run)
     decisions: list[ProviderPolicyDecision] = []
     for pid in selected_provider_ids:
         try:
@@ -93,12 +122,12 @@ def evaluate_provider_policy(run: RunRecord, selected_provider_ids: list[str]) -
                 )
             )
             continue
-        decisions.append(evaluate_single_provider_policy(run, adapter.capabilities))
+        decisions.append(evaluate_single_provider_policy(run, adapter.capabilities, sensitivity))
 
     requires_any_confirmation = any(d.requires_confirmation for d in decisions)
     return ProviderPolicyResponse(
         run_id=run.id,
-        sensitivity=run.sensitivity,
+        sensitivity=sensitivity,
         decisions=decisions,
         requires_any_confirmation=requires_any_confirmation,
     )

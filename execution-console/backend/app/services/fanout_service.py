@@ -4,7 +4,7 @@ from fastapi import HTTPException
 
 from app.models import FanoutRequest, FanoutResponse, ProviderRole
 from app.providers.registry import get_provider, resolve_provider_id
-from app.services.provider_policy import evaluate_single_provider_policy
+from app.services.provider_policy import effective_sensitivity, evaluate_single_provider_policy
 from app.services.provider_run_store import save_provider_run
 from app.services.conversation_context import build_fanout_user_prompt
 from app.services.run_store import get_run
@@ -52,6 +52,7 @@ def _normalize_adapter_error(message: str | None) -> str:
 
 async def execute_fanout(run_id: str, payload: FanoutRequest) -> FanoutResponse:
     run = get_run(run_id)
+    sensitivity = effective_sensitivity(run)
     # Chat-first: bounded prior turns + current raw message. Reframes stay off the provider wire.
     prompt = build_fanout_user_prompt(run_id, (run.raw_ask or "").strip())
     role_map = payload.provider_roles or {}
@@ -79,7 +80,7 @@ async def execute_fanout(run_id: str, payload: FanoutRequest) -> FanoutResponse:
             )
 
         cap = adapter.capabilities
-        policy = evaluate_single_provider_policy(run, cap)
+        policy = evaluate_single_provider_policy(run, cap, sensitivity)
 
         if not cap.enabled:
             pr = save_provider_run(
@@ -106,7 +107,7 @@ async def execute_fanout(run_id: str, payload: FanoutRequest) -> FanoutResponse:
                 output=None,
                 error=_format_run_error(
                     "external_provider_blocked",
-                    f"confirmation required for sensitivity {run.sensitivity!r}",
+                    f"confirmation required for sensitivity {sensitivity!r}",
                 ),
                 latency_ms=None,
                 estimated_cost_usd=None,

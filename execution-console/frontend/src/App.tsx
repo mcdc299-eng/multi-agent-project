@@ -324,6 +324,7 @@ export default function App() {
     providers.find((p) => p.provider_id === id)?.display_name ?? LEGACY_PROVIDER_DISPLAY[id] ?? id;
 
   const onNewChat = () => {
+    setExternalProviderConfirm(false);
     setCurrentRunId(null);
     setProviderRuns([]);
     setSynthesis(null);
@@ -361,6 +362,7 @@ export default function App() {
   };
 
   const selectRun = async (run: RunRecord) => {
+    setExternalProviderConfirm(false);
     setPendingAgentSend(false);
     setAgentPresetKey("custom");
     setReframe(null);
@@ -438,8 +440,10 @@ export default function App() {
       setPendingAgentSend(true);
       return false;
     }
+    const confirmedExternalSend = externalProviderConfirm;
+    setExternalProviderConfirm(false);
     await fanoutRun(runId, selectedProviderIds, buildRoles(), {
-      external_provider_confirmation: externalProviderConfirm,
+      external_provider_confirmation: confirmedExternalSend,
     });
     const pr = await listProviderRuns(runId);
     setProviderRuns(pr);
@@ -520,6 +524,7 @@ export default function App() {
     }
     setLoading(true);
     setError(null);
+    setExternalProviderConfirm(false);
     setPendingAgentSend(false);
     setSynthesis(null);
     setSavedJointMarkdown(null);
@@ -885,14 +890,20 @@ export default function App() {
         </select>
       </label>
 
-      <SensitivitySelector value={sensitivity} onChange={setSensitivity} />
+      <SensitivitySelector
+        value={sensitivity}
+        onChange={(nextSensitivity) => {
+          setSensitivity(nextSensitivity);
+          setExternalProviderConfirm(false);
+        }}
+      />
 
       {providerPolicy && providerPolicy.requires_any_confirmation ? (
         <div className="ec-external-warn">
           <strong>External models need confirmation</strong>
           <p>
-            This sensitivity (<code>{providerPolicy.sensitivity}</code>) requires your confirmation before content is
-            sent to selected external AI providers.
+            This conversation is classified as <code>{providerPolicy.sensitivity}</code>. Confirm before its current
+            message and any included prior conversation context are sent to selected external AI providers.
           </p>
           <ul>
             {providerPolicy.decisions
@@ -910,7 +921,7 @@ export default function App() {
               onChange={(e) => setExternalProviderConfirm(e.target.checked)}
               disabled={loading}
             />
-            <span>I understand this sends this message to the selected external AI providers.</span>
+            <span>I understand this sends this message and included conversation context to the selected external AI providers.</span>
           </label>
         </div>
       ) : null}
