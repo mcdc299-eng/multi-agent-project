@@ -307,7 +307,7 @@ class FanoutRequest(BaseModel):
     provider_roles: dict[str, ProviderRole] | None = None
     external_provider_confirmation: bool = False
     confirmation_note: str | None = Field(default=None, max_length=2000)
-    concurrency: int = Field(default=1, ge=1, le=4)
+    concurrency: int = Field(default=8, ge=1, le=8)
     timeout_seconds: float = Field(default=180, ge=0.05, le=300)
 
 

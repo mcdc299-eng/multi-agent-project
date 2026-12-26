@@ -66,7 +66,7 @@ def test_ollama_discovery_persistence_test_and_fanout(client, monkeypatch):
     assert len(result["provider_runs"]) == 2
     assert all(x["status"] == "success" and x["output"] == "Local final answer" for x in result["provider_runs"])
     events = client.get(f"/runs/{run_id}/activity").json()["events"]
-    assert [e["stage"] for e in events] == ["queued", "queued", "running", "succeeded", "running", "succeeded", "fanout_complete"]
+    assert [e["stage"] for e in events] == ["queued", "queued", "running", "running", "succeeded", "succeeded", "fanout_complete"]
     assert all("DO_NOT_DISPLAY" not in str(e) and "Synthetic local question" not in str(e) for e in events)
     assert [p[2] for p in requests].count("/api/show") == 3
     assert [p[2] for p in requests].count("/api/chat") == 3
@@ -245,3 +245,43 @@ def test_compatible_metadata_excludes_embedding_models(client, monkeypatch):
     client.put("/local-models/settings", json={"backend":"openai-compatible","base_url":"http://127.0.0.1:1234"})
     state = client.post("/local-models/discover").json()
     assert [entry["model"] for entry in state["models"]] == ["chat-model"]
+
+
+def test_real_loopback_http_error_is_safely_classified(client):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import json
+    class Runtime(BaseHTTPRequestHandler):
+        def reply(self, body, code=200):
+            data=json.dumps(body).encode()
+            self.send_response(code)
+            self.send_header("Content-Type","application/json")
+            self.send_header("Content-Length",str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+        def do_GET(self):
+            self.reply({"models":[{"model":"fixture:1b"}]})
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            if self.path == "/api/show":
+                self.reply({"capabilities":["completion"]})
+            else:
+                self.reply({"error":"model runner has unexpectedly stopped PRIVATE_RUNTIME_DATA"},500)
+        def log_message(self,*args):
+            pass
+    server=ThreadingHTTPServer(("127.0.0.1",0),Runtime)
+    worker=threading.Thread(target=server.serve_forever,daemon=True)
+    worker.start()
+    try:
+        client.put("/local-models/settings",json={"backend":"ollama","base_url":f"http://127.0.0.1:{server.server_address[1]}"})
+        pid=client.post("/local-models/discover").json()["models"][0]["provider_id"]
+        rid=_run(client)
+        data=client.post(f"/runs/{rid}/fanout",json={"selected_providers":[pid]}).json()
+        error=data["provider_runs"][0]["error"]
+        assert "HTTP 500" in error and "runner stopped" in error
+        activity=client.get(f"/runs/{rid}/activity").json()["events"]
+        assert "runner stopped" in activity[-2]["detail"]
+        assert "PRIVATE_RUNTIME_DATA" not in str(data) and "PRIVATE_RUNTIME_DATA" not in str(activity)
+    finally:
+        server.shutdown()
+        worker.join(2)
+        server.server_close()

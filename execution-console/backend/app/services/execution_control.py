@@ -80,6 +80,38 @@ def was_cancelled(run_id: str) -> bool:
     return bool(row and row[0])
 
 
+def activity_result_detail(status: str, result: ProviderCallResult, *, local: bool) -> str:
+    if status == "timeout":
+        return "Request exceeded the configured time limit."
+    if status == "cancelled":
+        return "Request cancelled; provider may still be stopping."
+    if local and result.error:
+        # Only allow fixed local-adapter diagnostic patterns, not arbitrary model text,
+        # provider response bodies, credentials, prompts, or hosted SDK errors.
+        detail = result.error.removeprefix("provider_error: ")
+        if detail.startswith("HTTP ") and ": local runtime " in detail:
+            code, _, reason = detail.partition(": ")
+            if code[5:].isdigit() and reason in {
+                "local runtime reported insufficient memory; try a smaller model or reduce concurrent calls",
+                "local runtime could not find the model or chat endpoint; refresh models and test its connection",
+                "local runtime is busy or unavailable; retry or reduce concurrent calls",
+                "local runtime reported a model runner stopped; check its logs and available memory",
+                "local runtime reports this model cannot generate chat replies; refresh models",
+                "local runtime rejected or failed the request; inspect runtime logs",
+            }:
+                return detail
+        if detail in {
+            "local runtime connection or response timed out",
+            "local runtime connection failed; check the server is running",
+            "local runtime communication interrupted; check runtime logs",
+            "local runtime exceeded its request deadline",
+            "local runtime returned an invalid response; check runtime logs",
+            "local model returned no final answer",
+        }:
+            return detail
+    return "Model call failed; see the reply details."
+
+
 async def bounded_call(ctl: RunControl, adapter, prompt: str, role, semaphore, timeout_seconds: float, *, phase="answer", round_index=0):
     """Return (status,result), always recording observed lifecycle; no prompt or answer in telemetry."""
     pid, model = adapter.provider_id, getattr(adapter, "model", None)
@@ -88,7 +120,7 @@ async def bounded_call(ctl: RunControl, adapter, prompt: str, role, semaphore, t
             result = ProviderCallResult(error="request_cancelled: stopped before dispatch")
             record_activity(ctl.run_id, "cancelled", pid, model, detail="Stopped before dispatch", phase=phase, round_index=round_index)
             return "cancelled", result
-        record_activity(ctl.run_id, "running", pid, model, detail="Requesting model response", phase=phase, round_index=round_index)
+        record_activity(ctl.run_id, "running", pid, model, detail="Request sent to model runtime; runtime scheduling may affect execution", phase=phase, round_index=round_index)
         started = time.perf_counter()
         task = asyncio.create_task(adapter.send_prompt(prompt, role))
         with _guard:

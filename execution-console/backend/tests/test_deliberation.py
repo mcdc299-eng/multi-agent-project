@@ -161,3 +161,45 @@ def test_orchestration_retains_external_consent_boundary(client,monkeypatch):
     assert denied.status_code==403
     assert calls==[]
     assert client.get(f"/runs/{child}/provider-runs").json()==[]
+
+
+def test_default_parallel_dispatch_and_failed_participant_does_not_stop_room(client, monkeypatch):
+    """A three-model barrier fails if the app serializes initial model calls."""
+    entered = set()
+    calls = []
+    gate = asyncio.Event()
+    async def fake(state, method, path, payload=None, *, total):
+        if method == "GET":
+            return {"models": [{"model": f"{name}:1b"} for name in ("alpha", "beta", "gamma")]}
+        if path == "/api/show":
+            return {"capabilities": ["completion"]}
+        name = payload["model"]
+        prompt = payload["messages"][1]["content"]
+        calls.append((name, prompt))
+        if prompt.startswith("You are reviewing") or prompt.startswith("Synthesize the independent"):
+            return {"message": {"content": f"Result from {name}"}}
+        entered.add(name)
+        if len(entered) == 3:
+            gate.set()
+        await asyncio.wait_for(gate.wait(), timeout=1)
+        if name == "alpha:1b":
+            raise local_provider._local_http_failure(500, b'{"error":"runner out of memory; PRIVATE_RUNTIME_DETAIL"}')
+        return {"message": {"content": f"Answer from {name}"}}
+    monkeypatch.setattr(local_provider,"_request_json",fake)
+    ids=[m["provider_id"] for m in client.post("/local-models/discover").json()["models"]]
+    rid=new_run(client)
+    response=act(client,rid,ids,mode="consensus")
+    assert response.status_code == 200
+    assert len(entered) == 3
+    replies=client.get(f"/runs/{rid}/provider-runs").json()
+    assert [r["status"] for r in replies].count("success")==2
+    assert len(response.json()["messages"]) == 3
+    assert response.json()["messages"][-1]["phase"] == "synthesis"
+    assert response.json()["messages"][-1]["provider_id"] == ids[1]
+    assert len(calls) == 6
+    events=client.get(f"/runs/{rid}/activity").json()["events"]
+    first_terminal = next(i for i,event in enumerate(events) if event["stage"] in ("succeeded","failed"))
+    assert sum(event["stage"]=="running" for event in events[:first_terminal])==3
+    failure=next(event for event in events if event["stage"]=="failed")
+    assert "HTTP 500" in failure["detail"] and "insufficient memory" in failure["detail"]
+    assert "PRIVATE_RUNTIME_DETAIL" not in str(events) and "PRIVATE_RUNTIME_DETAIL" not in str(replies)

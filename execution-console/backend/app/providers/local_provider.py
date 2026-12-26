@@ -122,18 +122,47 @@ def _record_discovery(initial: LocalState, state: LocalState) -> LocalState:
     return state
 
 
+class LocalRuntimeFailure(ValueError):
+    """Bounded, sanitized failure classification. Never exposes runtime response bodies."""
+
+
+def _local_http_failure(status: int, data: bytes) -> LocalRuntimeFailure:
+    try:
+        body = json.loads(data)
+        error = body.get("error", "") if isinstance(body, dict) else ""
+        if isinstance(error, dict):
+            error = error.get("message", "")
+        message = error.lower() if isinstance(error, str) else ""
+    except (ValueError, TypeError, UnicodeError):
+        message = ""
+    if any(phrase in message for phrase in ("out of memory", "not enough memory", "insufficient memory", "requires more system memory", "unable to allocate", "failed to allocate", "cuda oom")):
+        explanation = "local runtime reported insufficient memory; try a smaller model or reduce concurrent calls"
+    elif status == 404:
+        explanation = "local runtime could not find the model or chat endpoint; refresh models and test its connection"
+    elif status == 429 or status == 503:
+        explanation = "local runtime is busy or unavailable; retry or reduce concurrent calls"
+    elif any(phrase in message for phrase in ("runner process has terminated", "runner process terminated", "runner process unexpectedly", "runner exited", "model runner has unexpectedly stopped")):
+        explanation = "local runtime reported a model runner stopped; check its logs and available memory"
+    elif "does not support chat" in message or "does not support completion" in message:
+        explanation = "local runtime reports this model cannot generate chat replies; refresh models"
+    else:
+        explanation = "local runtime rejected or failed the request; inspect runtime logs"
+    return LocalRuntimeFailure(f"HTTP {status}: {explanation}")
+
+
 async def _request_json(state: LocalState, method: str, path: str, payload: dict | None = None, *, total: float) -> dict:
     base = normalize_base_url(state.base_url, state.backend)
     # Paths are internal constants. Never follow redirects, forward credentials, or honor proxy env.
     async with asyncio.timeout(total):
         async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=httpx.Timeout(total, connect=3.0)) as client:
             async with client.stream(method, base + path, json=payload) as response:
-                response.raise_for_status()
                 data = bytearray()
                 async for chunk in response.aiter_bytes():
                     if len(data) + len(chunk) > _MAX_RESPONSE:
                         raise ValueError("Local runtime response exceeded limit")
                     data.extend(chunk)
+                if not response.is_success:
+                    raise _local_http_failure(response.status_code, bytes(data))
     obj = json.loads(data)
     if not isinstance(obj, dict):
         raise ValueError("Invalid local runtime response")
@@ -268,8 +297,18 @@ class LocalProvider:
             if not isinstance(text, str) or not text.strip():
                 return result(error="provider_error: local model returned no final answer")
             return result(output=text.strip()[:100000], input_tokens=input_tokens, output_tokens=output_tokens)
-        except (httpx.HTTPError, TimeoutError, ValueError, KeyError, IndexError, TypeError, AttributeError):
-            return result(error="provider_error: local model call failed; check runtime and available memory")
+        except LocalRuntimeFailure as error:
+            return result(error=f"provider_error: {error}")
+        except httpx.TimeoutException:
+            return result(error="provider_error: local runtime connection or response timed out")
+        except httpx.ConnectError:
+            return result(error="provider_error: local runtime connection failed; check the server is running")
+        except httpx.HTTPError:
+            return result(error="provider_error: local runtime communication interrupted; check runtime logs")
+        except TimeoutError:
+            return result(error="provider_error: local runtime exceeded its request deadline")
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+            return result(error="provider_error: local runtime returned an invalid response; check runtime logs")
 
 
 def list_local_adapters() -> list[LocalProvider]:

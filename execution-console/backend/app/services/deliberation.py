@@ -13,7 +13,7 @@ from app.db import get_connection
 from app.models import FanoutRequest, ProviderRole
 from app.providers.registry import get_provider, resolve_provider_id
 from app.services.activity_store import record_activity
-from app.services.execution_control import bounded_call, execution_scope, is_active, was_cancelled
+from app.services.execution_control import activity_result_detail, bounded_call, execution_scope, is_active, was_cancelled
 from app.services.fanout_service import execute_fanout
 from app.services.provider_policy import effective_sensitivity, evaluate_single_provider_policy
 from app.services.provider_run_store import list_provider_runs
@@ -29,7 +29,7 @@ class OrchestrateRequest(BaseModel):
     selected_providers: list[str] = Field(min_length=1, max_length=8)
     provider_roles: dict[str, ProviderRole] | None = None
     synthesizer_provider_id: str | None = None
-    concurrency: int = Field(default=1, ge=1, le=4)
+    concurrency: int = Field(default=8, ge=1, le=8)
     timeout_seconds: float = Field(default=180.0, ge=0.05, le=300)
     max_rounds: int = Field(default=3, ge=1, le=5)
     external_provider_confirmation: bool = False
@@ -177,7 +177,7 @@ async def execute_orchestration(run_id: str, req: OrchestrateRequest) -> Deliber
             semaphore = asyncio.Semaphore(req.concurrency)
             for pid in participants:
                 adapter = adapters[pid]
-                record_activity(run_id, "queued", pid, getattr(adapter, "model", None), detail="Awaiting peer review" if phase=="peer_review" else "Awaiting synthesis", phase=phase, round_index=index)
+                record_activity(run_id, "queued", pid, getattr(adapter, "model", None), detail="Ready to dispatch" if len(participants) <= req.concurrency else "Awaiting available request slot", phase=phase, round_index=index)
 
             async def one(pid):
                 adapter = adapters[pid]
@@ -196,7 +196,7 @@ async def execute_orchestration(run_id: str, req: OrchestrateRequest) -> Deliber
                 if not (status == "cancelled" and result.latency_ms == 0):
                     stage = {"success":"succeeded","error":"failed","timeout":"timeout","cancelled":"cancelled"}[status]
                     record_activity(run_id, stage, pid, model, latency_ms=result.latency_ms,
-                                    detail="Peer review saved" if phase == "peer_review" and status == "success" else "Synthesis saved" if status=="success" else "Model call did not complete",
+                                    detail="Peer review saved" if phase == "peer_review" and status == "success" else "Synthesis saved" if status=="success" else activity_result_detail(status, result, local=not cap.requires_external_network),
                                     phase=phase, round_index=index, input_tokens=result.input_tokens,
                                     output_tokens=result.output_tokens, estimated_cost_usd=fee)
             await asyncio.gather(*(one(pid) for pid in participants))
@@ -216,5 +216,10 @@ async def execute_orchestration(run_id: str, req: OrchestrateRequest) -> Deliber
         should_synthesize = req.action == "synthesize" or (req.action=="start" and req.mode=="consensus")
         if should_synthesize and answers and not ctl.cancelled:
             state = get_deliberation(run_id)
-            await run_stage("synthesis", state.round_count, [synth_id], _review_entries(state.messages,set(answers)))
+            # If an initial participant failed, automatically synthesize with a
+            # successful available respondent; no retry loop or hidden fallback model.
+            available = [pid for pid in ids if pid in answers and adapters[pid].capabilities.enabled]
+            chosen = synth_id if synth_id in available else next(iter(available), None)
+            if chosen is not None:
+                await run_stage("synthesis", state.round_count, [chosen], _review_entries(state.messages,set(answers)))
     return get_deliberation(run_id)

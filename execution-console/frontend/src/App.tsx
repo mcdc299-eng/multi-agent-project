@@ -189,6 +189,10 @@ function agentFriendlyError(displayName: string, err: string): string {
   if (e.includes("provider_disabled")) {
     return `${displayName} is not available in this environment.`;
   }
+  if (e.includes("request_timeout")) return `${displayName} exceeded the configured timeout.`;
+  if (e.includes("request_cancelled")) return `${displayName} was cancelled.`;
+  if (e.includes("insufficient memory")) return `${displayName}: runtime reported insufficient memory. Try a smaller model or lower concurrency.`;
+  if (e.includes("local runtime")) return `${displayName}: ${err.replace(/^provider_error:\s*/, "")}`;
   return `${displayName} could not finish a reply.`;
 }
 
@@ -196,7 +200,7 @@ export default function App() {
   const [chatMode, setChatMode] = useState<ChatMode>("independent");
   const [synthesizerId, setSynthesizerId] = useState("");
   const [turnSynthesizerId, setTurnSynthesizerId] = useState("");
-  const [concurrency, setConcurrency] = useState(1);
+  const [concurrency, setConcurrency] = useState(8);
   const [timeoutSeconds, setTimeoutSeconds] = useState(180);
   const [maxRounds, setMaxRounds] = useState(3);
   const [deliberations, setDeliberations] = useState<Record<string, DeliberationState>>({});
@@ -953,11 +957,11 @@ export default function App() {
         </select>
       </label>
       <div className="ec-room-limits">
-        <label className="ec-input-wrap"><span className="ec-label">Concurrent calls</span><select className="ec-select" value={concurrency} disabled={loading || isRoomActive || pendingAgentSend} onChange={e=>setConcurrency(Number(e.target.value))}>{[1,2,3,4].map(v=><option key={v}>{v}</option>)}</select></label>
+        <label className="ec-input-wrap"><span className="ec-label">Concurrent calls</span><select className="ec-select" value={concurrency} disabled={loading || isRoomActive || pendingAgentSend} onChange={e=>setConcurrency(Number(e.target.value))}>{[8,1,2,3,4,5,6,7].map(v=><option key={v} value={v}>{v === 8 ? "All selected (up to 8)" : v}</option>)}</select></label>
         <label className="ec-input-wrap"><span className="ec-label">Timeout per call (s)</span><input className="ec-select" type="number" min={10} max={300} value={timeoutSeconds || ""} disabled={loading || isRoomActive || pendingAgentSend} onChange={e=>setTimeoutSeconds(Number(e.target.value))} onBlur={()=>setTimeoutSeconds(v=>Math.max(10,Math.min(300,Math.round(v || 10))))}/></label>
         <label className="ec-input-wrap"><span className="ec-label">Maximum peer rounds</span><select className="ec-select" value={maxRounds} disabled={loading || isRoomActive || pendingAgentSend} onChange={e=>setMaxRounds(Number(e.target.value))}>{[1,2,3,4,5].map(v=><option key={v}>{v}</option>)}</select></label>
       </div>
-      <p className="ec-help">Discussion and synthesis on a completed turn use successful replies from that turn's available original participants. Choose its synthesis model in the Room & activity sidebar. For local GPUs, one concurrent call is safest.</p>
+      <p className="ec-help">Discussion and synthesis on a completed turn use successful replies from that turn's available original participants. Choose its synthesis model in the Room & activity sidebar. By default all selected models receive requests together. The local runtime may still queue inference or run out of memory; lower this setting if needed.</p>
       <label className="ec-input-wrap">
         <span className="ec-label">Room preset</span>
         <select
@@ -1622,13 +1626,13 @@ export default function App() {
             {currentParticipants.length > 0 && <label className="ec-input-wrap ec-turn-synth-select"><span className="ec-label">Synthesis model</span><select aria-label="Synthesizer for this turn" className="ec-select" value={currentParticipants.some(r=>r.provider_id === (turnSynthesizerId || synthesizerId)) ? turnSynthesizerId || synthesizerId : currentParticipants[0].provider_id} disabled={loading || isRoomActive || pendingAgentSend} onChange={e=>setTurnSynthesizerId(e.target.value)}>{[...new Set(currentParticipants.map(r=>r.provider_id))].map(id=><option key={id} value={id}>{providerDisplayName(id)}</option>)}</select></label>}
             <button className="ec-btn ec-btn-secondary" type="button" disabled={loading || isRoomActive || pendingAgentSend || !currentDeliberation || successfulParticipants < 2 || (currentDeliberation.round_count >= maxRounds)} onClick={() => void onRoomAction("discuss")}>Discuss again</button>
             <button className="ec-btn ec-btn-secondary" type="button" disabled={loading || isRoomActive || pendingAgentSend || !currentDeliberation || successfulParticipants === 0} onClick={() => void onRoomAction("synthesize")}>Synthesize</button>
-            {unavailableParticipants > 0 && <p className="ec-help">{unavailableParticipants} prior model(s) are unavailable or did not answer successfully; they will not participate in another round.</p>}
-            <p className="ec-help">{currentDeliberation?.round_count != null && currentDeliberation.round_count >= maxRounds ? "Peer round limit reached. Change the limit in Settings if you want more rounds." : successfulParticipants < 2 ? "Discuss requires at least two successful model replies." : "Discuss again adds one peer-review round. Synthesize asks the selected model to combine replies and reviews."}</p>
+            {!isRoomActive && unavailableParticipants > 0 && <p className="ec-help">{unavailableParticipants} prior model(s) are unavailable or did not answer successfully; they will not participate in another round.</p>}
+            <p className="ec-help">{isRoomActive ? `Current action in progress. ${successfulParticipants} successful reply/replies available so far.` : currentDeliberation?.round_count != null && currentDeliberation.round_count >= maxRounds ? "Peer round limit reached. Change the limit in Settings if you want more rounds." : successfulParticipants < 2 ? "Discuss requires at least two successful model replies." : "Discuss again adds one peer-review round. Synthesize asks the selected model to combine replies and reviews."}</p>
           </> : <p className="ec-help">Send a message to use discussion and synthesis.</p>}
         </section>
         <section className="ec-activity-events" aria-label="Agent activity">
         <h2>Agent activity</h2>
-        <p className="ec-help">Recorded runtime events</p>
+        <p className="ec-help">Recorded request events. Running means dispatched; the model runtime may still schedule inference.</p>
         {activityError ? <p className="ec-help" role="status">Activity could not be loaded.</p> : null}
         {!activity.length && !activityError && <p className="ec-help">Send a message to see actual model task events here. Earlier runs may have no activity record.</p>}
         <ol className="ec-activity-list" aria-live="polite">

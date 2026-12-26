@@ -8,7 +8,7 @@ from app.providers.registry import get_provider, resolve_provider_id
 from app.services.provider_policy import effective_sensitivity, evaluate_single_provider_policy
 from app.services.provider_run_store import save_provider_run
 from app.services.activity_store import record_activity
-from app.services.execution_control import RunControl, bounded_call, execution_scope
+from app.services.execution_control import RunControl, activity_result_detail, bounded_call, execution_scope
 from app.services.conversation_context import build_fanout_user_prompt
 from app.services.run_store import get_run
 
@@ -92,7 +92,7 @@ async def execute_fanout(run_id: str, payload: FanoutRequest, control: RunContro
 
     for canonical_id, adapter, _ in prepared:
         record_activity(run_id, "queued", canonical_id, getattr(adapter, "model", None),
-                        detail="Awaiting model turn", phase="answer", round_index=0)
+                        detail="Ready to dispatch" if len(prepared) <= payload.concurrency else "Awaiting available request slot", phase="answer", round_index=0)
 
     semaphore = asyncio.Semaphore(payload.concurrency)
 
@@ -119,7 +119,7 @@ async def execute_fanout(run_id: str, payload: FanoutRequest, control: RunContro
         if not (status == "cancelled" and result.latency_ms == 0):
             stage = {"success": "succeeded", "error": "failed", "timeout": "timeout", "cancelled": "cancelled"}[status]
             record_activity(run_id, stage, canonical_id, model, latency_ms=result.latency_ms,
-                            detail="Final response saved" if status == "success" else "Model call did not complete",
+                            detail="Final response saved" if status == "success" else activity_result_detail(status, result, local=not cap.requires_external_network),
                             phase="answer", round_index=0, input_tokens=result.input_tokens,
                             output_tokens=result.output_tokens, estimated_cost_usd=est)
         return pr
