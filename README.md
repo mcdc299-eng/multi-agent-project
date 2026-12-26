@@ -39,7 +39,7 @@ The diagram describes the request flow; it is not a screenshot or a validated pe
 - Continue a conversation with bounded prior-turn context; start a separate conversation at any time.
 - Preview external-provider policy. The strictest sensitivity in a conversation's parent lineage applies; each sensitive external send requires a fresh confirmation. Local model and mock providers remain usable without external-provider consent. Only connect a trusted runtime that does not redirect or proxy inference to the cloud.
 - Optional real-provider adapters, disabled unless explicitly enabled on the backend with provider credentials.
-- Expand or restore the Chats, Room & activity, and Settings panels, toggle light/dark appearance, and use a wrapping, vertically resizable message composer. Theme and panel widths are saved in your browser.
+- Drag the vertical edge of the Chats, Room & activity, and Settings panels to resize them, toggle light/dark appearance, and use a wrapping, vertically resizable message composer. Theme and panel widths are saved in your browser.
 - Advanced prompt reframing, compression, implementation handoff, run review, decision records, artifacts, and exports.
 
 ## Limitations and safety notes

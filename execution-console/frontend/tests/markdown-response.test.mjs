@@ -55,12 +55,39 @@ test('manual deliberation excludes deleted embedding models, failed calls, dupli
   assert.equal(prior.length, 7, 'historical data remains intact');
 });
 
-test('appearance preferences default to system theme, validate saved values, and round-trip panel sizes', async () => {
+test('appearance preferences preserve custom panel widths and migrate old expansion settings', async () => {
   const { parseViewPreferences } = await server.ssrLoadModule('/src/viewPreferences.ts');
   const defaults = parseViewPreferences(null, true);
-  assert.deepEqual(defaults, { theme: 'dark', chatsExpanded: false, activityExpanded: false, settingsExpanded: false });
+  assert.deepEqual(defaults, { theme: 'dark', chatsWidth: 244, activityWidth: 286, settingsWidth: 420 });
   assert.deepEqual(parseViewPreferences('bad json', true), defaults);
   assert.deepEqual(parseViewPreferences('{"theme":"invalid","chatsExpanded":"true","activityExpanded":1}', true), defaults);
-  const preference = { theme: 'light', chatsExpanded: true, activityExpanded: true, settingsExpanded: true };
+  const preference = { theme: 'light', chatsWidth: 321, activityWidth: 512, settingsWidth: 684 };
   assert.deepEqual(parseViewPreferences(JSON.stringify(preference), true), preference);
+  assert.deepEqual(parseViewPreferences('{"theme":"dark","chatsExpanded":true,"activityExpanded":true,"settingsExpanded":true}'), { theme: 'dark', chatsWidth:400, activityWidth:480, settingsWidth:760 });
+  assert.equal(parseViewPreferences('{"chatsWidth":9999}').chatsWidth,760);
+});
+test('drag math respects panel edge, cursor deltas, viewport limits and keyboard-sized widths', async () => {
+  const { widthAfterPointerMove, availablePanelWidth, clampPanelWidth, fittedPanelWidths } = await server.ssrLoadModule('/src/viewPreferences.ts');
+  assert.equal(widthAfterPointerMove('chats',244,120,600),364);
+  assert.equal(widthAfterPointerMove('activity',286,-100,700),386);
+  assert.equal(widthAfterPointerMove('settings',420,80,900),340);
+  assert.equal(widthAfterPointerMove('chats',244,-999,600),220);
+  assert.equal(widthAfterPointerMove('activity',286,-999,450),450);
+  assert.equal(availablePanelWidth('chats',1280,400),504);
+  assert.equal(availablePanelWidth('activity',1280,300),604);
+  assert.equal(availablePanelWidth('activity',800),776);
+  assert.equal(clampPanelWidth('settings',NaN),420);
+  const preferred={theme:'light',chatsWidth:700,activityWidth:800,settingsWidth:420};
+  const fitted=fittedPanelWidths(preferred,1120,true,true);
+  assert.ok(fitted.chatsWidth + fitted.activityWidth + 376 <= 1120);
+  assert.equal(preferred.chatsWidth,700);
+  assert.equal(fittedPanelWidths(preferred,2200,true,true).activityWidth,800);
+});
+test('resizing handle exposes accessible separator and cursor instructions', async () => {
+  const { PanelResizeHandle } = await server.ssrLoadModule('/src/components/PanelResizeHandle.tsx');
+  const html=renderToStaticMarkup(createElement(PanelResizeHandle,{panel:'chats', panelId:'chat-history-panel',width:244,onResize:()=>{}}));
+  assert.match(html,/role="separator"/);
+  assert.match(html,/aria-controls="chat-history-panel"/);
+  assert.match(html,/aria-valuenow="244"/);
+  assert.match(html,/Drag to resize Chats/);
 });

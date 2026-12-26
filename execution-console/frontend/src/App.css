@@ -1622,42 +1622,42 @@ body {
 .ec-activity-panel .ec-turn-synth-select {max-width:100%; min-width:0; flex:none;}
 .ec-sidebar-refresh-help { margin:0 6px 7px; font-size:.73rem; color:var(--ec-muted); line-height:1.4; }
 
-/* User-controlled panel widths. Desktop expansion shrinks proportionally
-   when both panels are open, retaining enough width for the conversation. */
+/* Variable-width panel splitters. Drag handles are separate from scrollable
+   content and are keyboard accessible. Narrow screens retain overlay drawers. */
 .ec-panel-header-actions { display:flex; align-items:center; gap:3px; flex-shrink:0; }
-.ec-panel-size-btn { appearance:none; border:1px solid var(--ec-border); border-radius:7px; background:var(--ec-surface); color:var(--ec-muted); font:inherit; font-size:12px; font-weight:550; padding:6px 8px; cursor:pointer; min-height:32px; }
-.ec-panel-size-btn:hover { background:var(--ec-accent-soft); color:var(--ec-text); }
-.ec-panel-size-btn:focus-visible { outline:2px solid var(--ec-focus); outline-offset:2px; }
-.ec-panel-size-btn[aria-pressed="true"] { color:var(--ec-text); border-color:var(--ec-accent); }
 .ec-activity-header > div:first-child { min-width:0; }
 .ec-chat-shell .ec-chat-nav { box-sizing:border-box; }
+.ec-panel-resize-handle { flex:0 0 8px; width:8px; background:var(--ec-sidebar); position:relative; cursor:col-resize; touch-action:none; user-select:none; outline:none; z-index:2; }
+.ec-panel-resize-handle::after { content:""; position:absolute; width:2px; height:34px; left:3px; top:calc(50% - 17px); border-radius:3px; background:var(--ec-muted); opacity:.6; }
+.ec-panel-resize-handle:hover,.ec-panel-resize-handle:focus-visible,.ec-panel-resize-handle.is-dragging { background:var(--ec-accent-soft); }
+.ec-panel-resize-handle:hover::after,.ec-panel-resize-handle:focus-visible::after,.ec-panel-resize-handle.is-dragging::after { background:var(--ec-accent); opacity:1; width:3px; }
+.ec-panel-dragging,.ec-panel-dragging * { cursor:col-resize!important; user-select:none!important; }
 @media(min-width:920px) {
-  .ec-chat-shell .ec-chat-nav { width:244px; flex:0 1 244px; min-width:220px; }
-  .ec-chat-shell .ec-chat-nav.ec-panel-expanded { width:400px; flex-basis:400px; }
+  .ec-chat-shell .ec-chat-nav { width:var(--ec-chats-width,244px); flex:0 0 var(--ec-chats-width,244px); min-width:220px; }
 }
 @media(min-width:1120px) {
   .ec-workspace { min-width:0; flex:1 1 880px; }
-  .ec-chat-shell .ec-main { flex:1 0 440px; }
-  .ec-activity-panel { width:286px; flex:0 1 286px; min-width:252px; }
-  .ec-activity-panel.ec-panel-expanded { width:480px; flex-basis:480px; }
+  .ec-chat-shell .ec-main { flex:1 0 360px; }
+  .ec-activity-panel { width:var(--ec-activity-width,286px); flex:0 0 var(--ec-activity-width,286px); min-width:252px; }
 }
 @media(min-width:880px) {
-  .ec-agent-room-panel.ec-panel-expanded { width:min(760px, 92vw); }
+  .ec-agent-room-panel { width:min(var(--ec-settings-width,420px), calc(100vw - 24px)); box-sizing:border-box; }
+  .ec-panel-resize-settings { position:absolute; top:0; bottom:0; left:0; z-index:1102; }
+  .ec-agent-room-inner { padding-left:24px; }
 }
-/* Overlay controls are full screen on narrow viewports and still have a close button. */
 @media(max-width:919px) {
-  .ec-chat-shell .ec-chat-nav { width:min(400px, 100vw); max-width:100%; }
-  .ec-chat-shell .ec-chat-nav.ec-panel-expanded { width:100vw; }
+  .ec-chat-shell .ec-chat-nav { width:min(var(--ec-chats-width,244px),calc(100vw - 24px)); max-width:100%; }
+  .ec-panel-resize-chats { position:absolute; left:calc(min(var(--ec-chats-width,244px),calc(100vw - 24px)) - 4px); top:0; bottom:0; z-index:16; }
 }
 @media(max-width:1119px) {
-  .ec-activity-panel { width:min(400px, 100vw); max-width:100%; }
-  .ec-activity-panel.ec-panel-expanded { width:min(740px,100vw); }
+  .ec-activity-panel { width:min(var(--ec-activity-width,286px),calc(100vw - 24px)); max-width:100%; }
+  .ec-panel-resize-activity { position:absolute; right:calc(min(var(--ec-activity-width,286px),calc(100vw - 24px)) - 4px); top:60px; bottom:0; z-index:13; }
 }
 @media(max-width:600px) {
-  .ec-chat-shell .ec-chat-nav, .ec-chat-shell .ec-chat-nav.ec-panel-expanded { width:100vw; }
-  .ec-activity-panel, .ec-activity-panel.ec-panel-expanded { width:100vw; max-width:100%; top:0; z-index:16; }
-  .ec-agent-room-panel, .ec-agent-room-panel.ec-panel-expanded { top:0; max-height:none; border-radius:0; }
-  .ec-panel-size-btn { display:none; }
+  .ec-chat-shell .ec-chat-nav { width:100vw; }
+  .ec-activity-panel { width:100vw; max-width:100%; top:0; z-index:16; }
+  .ec-agent-room-panel { top:0; max-height:none; border-radius:0; }
+  .ec-panel-resize-handle { display:none; }
   .ec-topbar { flex-wrap:wrap; }
   .ec-topbar-title { min-width:120px; }
   .ec-theme-btn { margin-left:auto; }
