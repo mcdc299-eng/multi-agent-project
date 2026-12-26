@@ -135,13 +135,47 @@ export type ProviderRole =
 
 export type WarningLevel = "none" | "info" | "caution" | "high";
 
-/** Chat UX mode; mapped to backend run types and whether synthesis runs after fanout. */
-export type ChatMode =
-  | "ask_individually"
-  | "confer_and_recommend"
-  | "debate_options"
-  | "solve_together";
-
+export type ChatMode = "independent" | "discussion" | "consensus";
+export type DeliberationAction = "start" | "discuss" | "synthesize";
+export interface OrchestrationRequest {
+  action: DeliberationAction;
+  mode: ChatMode;
+  selected_providers: string[];
+  provider_roles: Record<string, ProviderRole>;
+  synthesizer_provider_id: string | null;
+  concurrency: number;
+  timeout_seconds: number;
+  max_rounds: number;
+  external_provider_confirmation: boolean;
+}
+export interface DeliberationMessage {
+  id: number;
+  run_id: string;
+  phase: "peer_review" | "synthesis";
+  round_index: number;
+  provider_id: string;
+  model: string | null;
+  status: "success" | "error" | "cancelled" | "timeout" | "blocked";
+  output: string | null;
+  error: string | null;
+  latency_ms: number | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  estimated_cost_usd: number | null;
+  created_at: string;
+}
+export interface DeliberationState {
+  round_count: number;
+  active: boolean;
+  cancelled: boolean;
+  messages: DeliberationMessage[];
+}
+export interface OpsMonitor {
+  storage_ok: boolean;
+  local_runtime: { connected: boolean; backend: string; base_url: string; error: string | null };
+  providers: Array<{ provider_id: string; calls: number; failed: number; mean_latency_ms: number | null; input_tokens: number | null; output_tokens: number | null; estimated_cost_usd: number | null }>;
+  active_runs: number;
+}
 export interface ProviderPolicyDecision {
   provider_id: string;
   allowed: boolean;
@@ -212,6 +246,8 @@ export interface ProviderRunRecord {
   error: string | null;
   latency_ms: number | null;
   estimated_cost_usd: number | null;
+  input_tokens?: number | null;
+  output_tokens?: number | null;
   created_at: string;
 }
 
@@ -292,7 +328,12 @@ export interface AgentActivityEvent {
   run_id: string;
   provider_id: string | null;
   model: string | null;
-  stage: "queued" | "running" | "succeeded" | "failed" | "blocked" | "fanout_complete";
+  stage: "queued" | "running" | "succeeded" | "failed" | "blocked" | "fanout_complete" | "cancelled" | "timeout";
+  phase?: string | null;
+  round_index?: number | null;
+  input_tokens?: number | null;
+  output_tokens?: number | null;
+  estimated_cost_usd?: number | null;
   created_at: string;
   latency_ms: number | null;
   detail: string | null;

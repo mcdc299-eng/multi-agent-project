@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import re
 
+from app.db import get_connection
+
 from app.services.provider_run_store import list_provider_runs
 from app.services.run_store import get_run, list_prior_runs_in_conversation
 
@@ -41,6 +43,13 @@ def build_conversation_context(run_id: str, max_turns: int = 3) -> str:
                 excerpts.append(_strip_for_context(pr.output, 360))
         if excerpts:
             blocks.append("Earlier perspectives (short excerpts): " + " · ".join(excerpts[:4]))
+        # Include recent actual deliberation results, not internal prompts or reasoning.
+        with get_connection() as conn:
+            rows = conn.execute("SELECT phase,output FROM deliberation_messages WHERE run_id=? AND status='success' ORDER BY id DESC LIMIT 3", (prun.id,)).fetchall()
+        for row in reversed(rows):
+            if row["output"]:
+                label = "Earlier synthesis" if row["phase"] == "synthesis" else "Earlier peer review"
+                blocks.append(f"{label} (short excerpt): " + _strip_for_context(row["output"], 360))
         blocks.append("")
     text = "\n".join(blocks).strip()
     return text[:6000]

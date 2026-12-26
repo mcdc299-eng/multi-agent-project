@@ -164,4 +164,31 @@ def initialize_database() -> None:
             )
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_activity_run ON agent_activity(run_id,id)")
+        for table, column, definition in (
+            ("provider_runs", "input_tokens", "INTEGER"),
+            ("provider_runs", "output_tokens", "INTEGER"),
+            ("agent_activity", "phase", "TEXT"),
+            ("agent_activity", "round_index", "INTEGER"),
+            ("agent_activity", "input_tokens", "INTEGER"),
+            ("agent_activity", "output_tokens", "INTEGER"),
+            ("agent_activity", "estimated_cost_usd", "REAL"),
+        ):
+            if column not in _table_columns(conn, table):
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS deliberation_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL,
+                phase TEXT NOT NULL, round_index INTEGER NOT NULL,
+                provider_id TEXT NOT NULL, model TEXT, status TEXT NOT NULL,
+                output TEXT, error TEXT, latency_ms INTEGER,
+                input_tokens INTEGER, output_tokens INTEGER, estimated_cost_usd REAL,
+                created_at TEXT NOT NULL
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_deliberation_run ON deliberation_messages(run_id,id)")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS run_execution_state (
+                run_id TEXT PRIMARY KEY, cancelled INTEGER NOT NULL DEFAULT 0
+            )
+        """)
         conn.commit()

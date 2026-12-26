@@ -8,6 +8,7 @@ from app.providers.registry import get_provider, resolve_provider_id
 from app.services.provider_policy import effective_sensitivity, evaluate_single_provider_policy
 from app.services.provider_run_store import save_provider_run
 from app.services.activity_store import record_activity
+from app.services.execution_control import RunControl, bounded_call, execution_scope
 from app.services.conversation_context import build_fanout_user_prompt
 from app.services.run_store import get_run
 
@@ -52,7 +53,10 @@ def _normalize_adapter_error(message: str | None) -> str:
     return _format_run_error("provider_error", m)
 
 
-async def execute_fanout(run_id: str, payload: FanoutRequest) -> FanoutResponse:
+async def execute_fanout(run_id: str, payload: FanoutRequest, control: RunControl | None = None) -> FanoutResponse:
+    if control is None:
+        async with execution_scope(run_id) as owned:
+            return await execute_fanout(run_id, payload, owned)
     run = get_run(run_id)
     sensitivity = effective_sensitivity(run)
     # Chat-first: bounded prior turns + current raw message. Reframes stay off the provider wire.
@@ -88,95 +92,38 @@ async def execute_fanout(run_id: str, payload: FanoutRequest) -> FanoutResponse:
 
     for canonical_id, adapter, _ in prepared:
         record_activity(run_id, "queued", canonical_id, getattr(adapter, "model", None),
-                        detail="Awaiting model turn")
+                        detail="Awaiting model turn", phase="answer", round_index=0)
 
-    # Keep inference sequential to avoid loading several local models into VRAM at once.
-    for canonical_id, adapter, role in prepared:
+    semaphore = asyncio.Semaphore(payload.concurrency)
+
+    async def run_one(canonical_id, adapter, role):
         cap = adapter.capabilities
         model = getattr(adapter, "model", None)
         policy = evaluate_single_provider_policy(run, cap, sensitivity)
-
+        reason = None
         if not cap.enabled:
-            record_activity(run_id, "blocked", canonical_id, model, detail="Model unavailable")
-            pr = save_provider_run(
-                run_id=run_id,
-                provider_id=canonical_id,
-                provider_role=role,
-                model=getattr(adapter, "model", None),
-                status="error",
-                output=None,
-                error=_format_run_error("provider_disabled", cap.disabled_reason or "provider not enabled"),
-                latency_ms=None,
-                estimated_cost_usd=None,
-            )
-            records.append(pr)
-            continue
-
-        if cap.requires_external_network and policy.requires_confirmation and not payload.external_provider_confirmation:
-            record_activity(run_id, "blocked", canonical_id, model, detail="External confirmation required")
-            pr = save_provider_run(
-                run_id=run_id,
-                provider_id=canonical_id,
-                provider_role=role,
-                model=getattr(adapter, "model", None),
-                status="error",
-                output=None,
-                error=_format_run_error(
-                    "external_provider_blocked",
-                    f"confirmation required for sensitivity {sensitivity!r}",
-                ),
-                latency_ms=None,
-                estimated_cost_usd=None,
-            )
-            records.append(pr)
-            continue
-
-        record_activity(run_id, "running", canonical_id, model, detail="Requesting model response")
-        try:
-            result = await adapter.send_prompt(prompt, role)
-        except asyncio.CancelledError:
-            record_activity(run_id, "failed", canonical_id, model, detail="Request cancelled")
-            raise
-        except Exception as exc:  # noqa: BLE001
-            record_activity(run_id, "failed", canonical_id, model, detail="Adapter call failed")
-            pr = save_provider_run(
-                run_id=run_id,
-                provider_id=canonical_id,
-                provider_role=role,
-                model=getattr(adapter, "model", None),
-                status="error",
-                output=None,
-                error=_format_run_error("provider_error", str(exc)),
-                latency_ms=None,
-                estimated_cost_usd=None,
-            )
-            records.append(pr)
-            continue
-
-        status = "error" if result.error else "success"
-        err_msg = _normalize_adapter_error(result.error) if result.error else None
-        is_local = not cap.requires_external_network
-        est: float | None
-        if status == "success":
-            est = 0.0 if is_local else None
-        else:
-            est = None
-
+            reason = _format_run_error("provider_disabled", cap.disabled_reason or "provider not enabled")
+        elif cap.requires_external_network and policy.requires_confirmation and not payload.external_provider_confirmation:
+            reason = _format_run_error("external_provider_blocked", f"confirmation required for sensitivity {sensitivity!r}")
+        if reason:
+            record_activity(run_id, "blocked", canonical_id, model, detail="Model unavailable or external confirmation required", phase="answer", round_index=0)
+            return save_provider_run(run_id, canonical_id, role, model, "error", None, reason, None, None)
+        status, result = await bounded_call(control, adapter, prompt, role, semaphore, payload.timeout_seconds)
+        err_msg = None if status == "success" else (_normalize_adapter_error(result.error) if status == "error" else result.error)
+        est = 0.0 if status == "success" and not cap.requires_external_network else None
         pr = save_provider_run(
-            run_id=run_id,
-            provider_id=canonical_id,
-            provider_role=role,
-            model=getattr(adapter, "model", None),
-            status=status,
-            output=result.output if status == "success" else None,
-            error=err_msg,
-            latency_ms=result.latency_ms,
-            estimated_cost_usd=est,
+            run_id, canonical_id, role, model, status, result.output if status == "success" else None,
+            err_msg, result.latency_ms, est, result.input_tokens, result.output_tokens,
         )
-        records.append(pr)
-        record_activity(run_id, "succeeded" if status == "success" else "failed",
-                        canonical_id, model, latency_ms=result.latency_ms,
-                        detail="Final response saved" if status == "success" else "Model did not return a response")
+        # Cancelled-before-dispatch was already recorded by bounded_call.
+        if not (status == "cancelled" and result.latency_ms == 0):
+            stage = {"success": "succeeded", "error": "failed", "timeout": "timeout", "cancelled": "cancelled"}[status]
+            record_activity(run_id, stage, canonical_id, model, latency_ms=result.latency_ms,
+                            detail="Final response saved" if status == "success" else "Model call did not complete",
+                            phase="answer", round_index=0, input_tokens=result.input_tokens,
+                            output_tokens=result.output_tokens, estimated_cost_usd=est)
+        return pr
 
-    record_activity(run_id, "fanout_complete", detail="All selected model calls resolved")
+    records = await asyncio.gather(*(run_one(*item) for item in prepared))
+    record_activity(run_id, "fanout_complete", detail="All selected model calls resolved", phase="answer", round_index=0)
     return FanoutResponse(run_id=run_id, provider_runs=records)

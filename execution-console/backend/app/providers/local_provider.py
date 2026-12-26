@@ -194,8 +194,10 @@ class LocalProvider:
 
     async def send_prompt(self, prompt: str, role: ProviderRole) -> ProviderCallResult:
         started = time.perf_counter()
-        def result(output=None, error=None):
-            return ProviderCallResult(output=output, error=error, latency_ms=max(1, int((time.perf_counter()-started)*1000)))
+        def result(output=None, error=None, input_tokens=None, output_tokens=None):
+            return ProviderCallResult(output=output, error=error, latency_ms=max(1, int((time.perf_counter()-started)*1000)),
+                input_tokens=input_tokens if type(input_tokens) is int and input_tokens >= 0 else None,
+                output_tokens=output_tokens if type(output_tokens) is int and output_tokens >= 0 else None)
         if not self.capabilities.enabled:
             return result(error="provider_disabled: local model unavailable")
         try:
@@ -204,12 +206,15 @@ class LocalProvider:
             if self.state.backend == "ollama":
                 payload["options"] = {"num_predict": 1200}
                 # Only installed models discovered via the native tags endpoint; no auto-pull.
-                body = await _request_json(self.state, "POST", "/api/chat", payload, total=180.0)
+                body = await _request_json(self.state, "POST", "/api/chat", payload, total=300.0)
                 text = body.get("message", {}).get("content")
+                input_tokens, output_tokens = body.get("prompt_eval_count"), body.get("eval_count")
             else:
                 payload["max_tokens"] = 1200
-                body = await _request_json(self.state, "POST", "/v1/chat/completions", payload, total=180.0)
+                body = await _request_json(self.state, "POST", "/v1/chat/completions", payload, total=300.0)
                 text = body["choices"][0]["message"]["content"]
+                usage = body.get("usage") or {}
+                input_tokens, output_tokens = usage.get("prompt_tokens"), usage.get("completion_tokens")
             # Never display or persist separate thinking/reasoning fields.
             # Some compatible runtimes place explicit <think> blocks in content.
             if isinstance(text, str):
@@ -217,7 +222,7 @@ class LocalProvider:
                 text = re.split(r"<think\b[^>]*>", text, maxsplit=1, flags=re.IGNORECASE)[0]
             if not isinstance(text, str) or not text.strip():
                 return result(error="provider_error: local model returned no final answer")
-            return result(output=text.strip()[:100000])
+            return result(output=text.strip()[:100000], input_tokens=input_tokens, output_tokens=output_tokens)
         except (httpx.HTTPError, TimeoutError, ValueError, KeyError, IndexError, TypeError, AttributeError):
             return result(error="provider_error: local model call failed; check runtime and available memory")
 
@@ -232,6 +237,9 @@ async def test_local_model(provider_id: str) -> LocalTestResult:
     adapter = next((a for a in list_local_adapters() if a.provider_id == provider_id), None)
     if not adapter:
         return LocalTestResult(provider_id=provider_id, status="error", error="Unknown local model. Discover installed models first.")
-    response = await adapter.send_prompt("Reply with one short sentence confirming you are available.", "researcher")
+    try:
+        response = await asyncio.wait_for(adapter.send_prompt("Reply with one short sentence confirming you are available.", "researcher"), timeout=120.0)
+    except TimeoutError:
+        return LocalTestResult(provider_id=provider_id, status="error", error="Local connection test timed out.")
     return LocalTestResult(provider_id=provider_id, status="error" if response.error else "success",
                            output=response.output, error=response.error, latency_ms=response.latency_ms)

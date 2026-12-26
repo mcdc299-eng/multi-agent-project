@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Any
 
@@ -59,8 +60,8 @@ class AnthropicMessagesProvider:
         system = build_provider_instructions(role)
         start = time.perf_counter()
         try:
-            client = anthropic.Anthropic(api_key=s.anthropic_api_key)
-            message = client.messages.create(
+            client = anthropic.Anthropic(api_key=s.anthropic_api_key, max_retries=0, timeout=180)
+            message = await asyncio.to_thread(client.messages.create,
                 model=s.anthropic_model,
                 max_tokens=1200,
                 system=system,
@@ -74,7 +75,9 @@ class AnthropicMessagesProvider:
                     error="anthropic_error: empty response text",
                     latency_ms=max(1, elapsed_ms),
                 )
-            return ProviderCallResult(output=text, error=None, latency_ms=max(1, elapsed_ms))
+            usage = getattr(message, "usage", None)
+            return ProviderCallResult(output=text, error=None, latency_ms=max(1, elapsed_ms),
+                input_tokens=getattr(usage, "input_tokens", None), output_tokens=getattr(usage, "output_tokens", None))
         except Exception as exc:  # noqa: BLE001
             elapsed_ms = int((time.perf_counter() - start) * 1000)
             return ProviderCallResult(

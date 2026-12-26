@@ -46,6 +46,9 @@ from app.db import initialize_database
 from app.providers.registry import list_provider_capabilities
 from app.providers.local_provider import (LocalSettingsRequest, LocalState, LocalTestRequest, LocalTestResult, get_local_state, save_local_settings, discover_local_models, test_local_model)
 from app.services.activity_store import AgentActivityResponse, get_activity
+from app.services.deliberation import DeliberationState, OrchestrateRequest, get_deliberation, execute_orchestration
+from app.services.execution_control import cancel_run
+from app.services.monitoring import monitor
 from app.services.compression_service import compress_run
 from app.services.fanout_service import execute_fanout
 from app.services.implementation_handoff import build_implementation_task
@@ -132,6 +135,11 @@ async def auth_gate(request: Request, call_next):
 @app.get("/health", response_model=HealthResponse)
 def health() -> HealthResponse:
     return HealthResponse(service=get_settings().service_name)
+
+
+@app.get("/ops/monitor")
+async def ops_monitor():
+    return await monitor()
 
 
 @app.get("/ops/preflight", response_model=OpsPreflightResponse)
@@ -324,6 +332,22 @@ def runs_implementation_task(
 def runs_provider_policy(run_id: str, payload: ProviderPolicyRequest) -> ProviderPolicyResponse:
     run = get_run(run_id)
     return evaluate_provider_policy(run, payload.selected_providers)
+
+
+@app.post("/runs/{run_id}/orchestrate", response_model=DeliberationState)
+async def orchestrate(run_id: str, payload: OrchestrateRequest) -> DeliberationState:
+    return await execute_orchestration(run_id, payload)
+
+
+@app.get("/runs/{run_id}/deliberation", response_model=DeliberationState)
+def deliberation_state(run_id: str) -> DeliberationState:
+    return get_deliberation(run_id)
+
+
+@app.post("/runs/{run_id}/cancel")
+async def cancel(run_id: str) -> dict[str, bool]:
+    get_run(run_id)
+    return {"cancelled": cancel_run(run_id)}
 
 
 @app.post("/runs/{run_id}/fanout", response_model=FanoutResponse)

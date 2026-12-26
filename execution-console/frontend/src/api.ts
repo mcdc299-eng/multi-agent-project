@@ -257,3 +257,16 @@ export function testLocalModel(provider_id: string): Promise<import("./types").L
 export function getRunActivity(runId: string): Promise<{events: import("./types").AgentActivityEvent[]}> {
   return getJson(`/runs/${encodeURIComponent(runId)}/activity`);
 }
+
+export function orchestrateRun(runId: string, input: import("./types").OrchestrationRequest): Promise<import("./types").DeliberationState> {
+  return postJson(`/runs/${encodeURIComponent(runId)}/orchestrate`, input);
+}
+export function getDeliberation(runId: string): Promise<import("./types").DeliberationState> {
+  return getJson(`/runs/${encodeURIComponent(runId)}/deliberation`);
+}
+export function cancelRoom(runId: string): Promise<{ cancelled: boolean }> {
+  return postJson(`/runs/${encodeURIComponent(runId)}/cancel`, {});
+}
+export function getOpsMonitor(): Promise<import("./types").OpsMonitor> {
+  return getJson("/ops/monitor");
+}

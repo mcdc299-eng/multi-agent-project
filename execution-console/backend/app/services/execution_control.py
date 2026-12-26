@@ -1,0 +1,118 @@
+"""Per-run bounded asynchronous model work with explicit best-effort cancellation."""
+from __future__ import annotations
+
+import asyncio
+import threading
+import time
+from contextlib import asynccontextmanager
+
+from fastapi import HTTPException
+
+from app.db import get_connection
+from app.models import ProviderCallResult
+from app.services.activity_store import record_activity
+
+_guard = threading.Lock()
+_active: dict[str, "RunControl"] = {}
+
+
+class RunControl:
+    def __init__(self, run_id: str):
+        self.run_id = run_id
+        self.cancelled = False
+        self.loop = asyncio.get_running_loop()
+        self.tasks: set[asyncio.Task] = set()
+
+    def cancel(self) -> None:
+        self.cancelled = True
+        for task in tuple(self.tasks):
+            self.loop.call_soon_threadsafe(task.cancel)
+
+
+@asynccontextmanager
+async def execution_scope(run_id: str):
+    with _guard:
+        if run_id in _active:
+            raise HTTPException(409, "An action is already running for this turn.")
+        ctl = RunControl(run_id)
+        _active[run_id] = ctl
+    try:
+        _save_cancelled(run_id, False)
+        yield ctl
+    finally:
+        with _guard:
+            _active.pop(run_id, None)
+        _save_cancelled(run_id, ctl.cancelled)
+
+
+def _save_cancelled(run_id: str, value: bool):
+    with get_connection() as conn:
+        conn.execute("INSERT INTO run_execution_state(run_id,cancelled) VALUES (?,?) ON CONFLICT(run_id) DO UPDATE SET cancelled=excluded.cancelled", (run_id, int(value)))
+        conn.commit()
+
+
+def is_active(run_id: str) -> bool:
+    with _guard:
+        return run_id in _active
+
+
+def active_count() -> int:
+    with _guard:
+        return len(_active)
+
+
+def cancel_run(run_id: str) -> bool:
+    with _guard:
+        ctl = _active.get(run_id)
+        if not ctl:
+            return False
+        ctl.cancel()
+        return True
+
+
+def was_cancelled(run_id: str) -> bool:
+    with _guard:
+        ctl = _active.get(run_id)
+        if ctl:
+            return ctl.cancelled
+    with get_connection() as conn:
+        row = conn.execute("SELECT cancelled FROM run_execution_state WHERE run_id=?", (run_id,)).fetchone()
+    return bool(row and row[0])
+
+
+async def bounded_call(ctl: RunControl, adapter, prompt: str, role, semaphore, timeout_seconds: float, *, phase="answer", round_index=0):
+    """Return (status,result), always recording observed lifecycle; no prompt or answer in telemetry."""
+    pid, model = adapter.provider_id, getattr(adapter, "model", None)
+    async with semaphore:
+        if ctl.cancelled:
+            result = ProviderCallResult(error="request_cancelled: stopped before dispatch")
+            record_activity(ctl.run_id, "cancelled", pid, model, detail="Stopped before dispatch", phase=phase, round_index=round_index)
+            return "cancelled", result
+        record_activity(ctl.run_id, "running", pid, model, detail="Requesting model response", phase=phase, round_index=round_index)
+        started = time.perf_counter()
+        task = asyncio.create_task(adapter.send_prompt(prompt, role))
+        with _guard:
+            ctl.tasks.add(task)
+            if ctl.cancelled:
+                task.cancel()
+        try:
+            result = await asyncio.wait_for(task, timeout=timeout_seconds)
+            status = "error" if result.error else "success"
+        except asyncio.TimeoutError:
+            status = "timeout"
+            result = ProviderCallResult(error="request_timeout: model exceeded the configured deadline", latency_ms=max(1,int((time.perf_counter()-started)*1000)))
+        except asyncio.CancelledError:
+            if not ctl.cancelled:
+                raise
+            status = "cancelled"
+            result = ProviderCallResult(error="request_cancelled: stopped waiting for model", latency_ms=max(1,int((time.perf_counter()-started)*1000)))
+        except Exception:
+            status = "error"
+            result = ProviderCallResult(error="provider_error: adapter call failed", latency_ms=max(1,int((time.perf_counter()-started)*1000)))
+        finally:
+            with _guard:
+                ctl.tasks.discard(task)
+        if ctl.cancelled and status == "success":
+            status = "cancelled"
+            result = ProviderCallResult(error="request_cancelled: late result discarded", latency_ms=result.latency_ms)
+        return status, result

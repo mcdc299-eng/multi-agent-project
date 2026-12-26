@@ -4,7 +4,7 @@
 
 ## Local-first workspace update
 
-The current branch adds local Ollama and local OpenAI-compatible adapters, a persistent model registry, model discovery and synthetic connection testing, a chat-focused workspace and a persisted non-reasoning activity timeline. Select trusted loopback runtimes only; use Ollama local-only mode. Hosted providers remain optional and disabled by default. The explicit mock demo is available without keys. No model downloads or fallback calls to paid providers occur. A configured local endpoint is on the backend machine (not the browser or phone). Local model synthesis is an extractive summary of saved replies, not additional model deliberation. See the [root quick start](../README.md).
+The current branch adds local Ollama and local OpenAI-compatible adapters, a persistent model registry, model discovery and synthetic connection testing, a chat-focused workspace and a persisted non-reasoning activity timeline. Select trusted loopback runtimes only; use Ollama local-only mode. Hosted providers remain optional and disabled by default. The explicit mock demo is available without keys. No model downloads or fallback calls to paid providers occur. A configured local endpoint is on the backend machine (not the browser or phone). The chat now supports independent replies, explicit peer-review rounds, and model-mediated synthesis with separately identified deterministic fallback. See the [root quick start](../README.md).
 
 | Endpoint | Purpose |
 | --- | --- |
@@ -13,6 +13,19 @@ The current branch adds local Ollama and local OpenAI-compatible adapters, a per
 | POST /local-models/discover | Refresh installed models |
 | POST /local-models/test | Synthetic one-model reply test |
 | GET /runs/{id}/activity | Recent actual agent lifecycle events |
+
+## Local deployment and operational monitoring
+
+Run `python scripts/launch_local.py` from this directory (or `python3` on Linux/macOS); see the [root quick start](../README.md) for requirements, ports, local storage, reinstall options and the synthetic prompt. PowerShell and shell wrappers are also available in `scripts/`. This is a local production frontend build served via Vite Preview, not a hardened public web service. Only the processes spawned by the launcher are stopped when it exits normally.
+
+- `GET /health` reports API responsiveness.
+- `GET /ops/monitor` reports local runtime and storage status, active work and per-provider operational metrics (call and failure counts, response time, and token and fee information when available).
+- Live activity records show request lifecycle, not private chain-of-thought or hidden model reasoning.
+- `GET /ops/preflight` remains a separate non-inference deployment checklist. Public deployment is outside this local launcher’s scope.
+
+**Chat modes:** Independent = separate responses; Discussion = peer review of previous available replies and a bounded follow-up round; Consensus = synthesis. The room controls allow another discussion round, synthesis of available replies, and stopping an active request. Synthesis can be requested in Independent and Discussion as well. Start at concurrency 1, set a 10–300 s timeout and a 1–5 round limit. Cancellation and timeouts can prevent subsequent application work; an external runtime may take time to stop an already-started inference.
+
+Metrics are operational evidence, not accuracy or agreement scores. Local inference has no per-token API fee; electricity, hardware and runtime costs are not calculated as fees. Unreported token or cost values should not be interpreted as measured zero.
 
 ## Earlier slices (historical; current defaults are described above)
 

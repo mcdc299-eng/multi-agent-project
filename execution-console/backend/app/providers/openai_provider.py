@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Any
 
@@ -59,8 +60,8 @@ class OpenAIResponsesProvider:
         instructions = build_provider_instructions(role)
         start = time.perf_counter()
         try:
-            client = openai.OpenAI(api_key=s.openai_api_key)
-            response = client.responses.create(
+            client = openai.OpenAI(api_key=s.openai_api_key, max_retries=0, timeout=180)
+            response = await asyncio.to_thread(client.responses.create,
                 model=s.openai_model,
                 instructions=instructions,
                 input=prompt,
@@ -73,7 +74,9 @@ class OpenAIResponsesProvider:
                     error="openai_error: empty response text",
                     latency_ms=max(1, elapsed_ms),
                 )
-            return ProviderCallResult(output=text, error=None, latency_ms=max(1, elapsed_ms))
+            usage = getattr(response, "usage", None)
+            return ProviderCallResult(output=text, error=None, latency_ms=max(1, elapsed_ms),
+                input_tokens=getattr(usage, "input_tokens", None), output_tokens=getattr(usage, "output_tokens", None))
         except Exception as exc:  # noqa: BLE001
             elapsed_ms = int((time.perf_counter() - start) * 1000)
             return ProviderCallResult(

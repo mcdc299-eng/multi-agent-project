@@ -7,12 +7,34 @@ A local-first chat application that sends one user message to selected provider 
 - **Frontend:** React, TypeScript, Vite.
 - **Backend:** Python, FastAPI, Pydantic; SQLite persistence.
 - **Provider layer:** installed Ollama models or a trusted local OpenAI-compatible server; explicit deterministic mock demo; optional hosted OpenAI/Anthropic adapters disabled by default.
-- **Request flow:** browser → FastAPI run/policy endpoints → selected provider adapters → persisted replies → optional synthesis endpoint. Follow-up turns are linked to a parent run and include bounded prior context.
+- **Request flow:** browser → FastAPI run/policy endpoints → selected provider adapters → persisted replies → optional peer-review round or synthesis endpoint. Follow-up turns are linked to a parent run and include bounded prior context.
+
+```mermaid
+flowchart LR
+    UI["One chat + settings"] --> API["Loopback FastAPI"]
+    API --> ROOM["Bounded room execution + privacy policy"]
+    ROOM --> A["Selected agent A"]
+    ROOM --> B["Selected agent B"]
+    A --> SAVED["Saved replies"]
+    B --> SAVED
+    SAVED --> REVIEW["Optional peer-review round"]
+    REVIEW --> SAVED
+    SAVED --> SYNTH["Optional synthesis"]
+    SYNTH --> UI
+    SAVED --> UI
+    ROOM --> ACTIVITY["Lifecycle activity + metrics"]
+    ACTIVITY --> UI
+```
+
+The diagram describes the request flow; it is not a screenshot or a validated performance measurement.
 
 ## Current capabilities
 
 - Discover installed models, connect a local runtime, select models and roles, and send a message to multiple local models.
-- Inspect separate replies, a chronological live activity panel, and an explicitly extractive combined response.
+- Use one chat with **Independent** (separate recommendations), **Discussion** (agents see and critique peers' previous replies), or **Consensus** (combined recommendation). Start another bounded discussion round or request synthesis from the same chat.
+- Inspect separate replies and a chronological live activity panel. Model-mediated synthesis requests a new model response grounded in available agent replies; distinguish this from the deterministic demo and extractive fallback.
+- Configure 1–4 concurrent calls, a 10–300 second per-call timeout, and a 1–5 discussion-round limit; stop active work and inspect recorded response times, token usage when reported by the provider, and failures.
+- Start the local application with a single launcher and inspect backend health, storage/runtime readiness and provider metrics.
 - Run an explicit offline mock demo when a local runtime is unavailable.
 - Continue a conversation with bounded prior-turn context; start a separate conversation at any time.
 - Preview external-provider policy. The strictest sensitivity in a conversation's parent lineage applies; each sensitive external send requires a fresh confirmation. Local model and mock providers remain usable without external-provider consent. Only connect a trusted runtime that does not redirect or proxy inference to the cloud.
@@ -23,9 +45,9 @@ A local-first chat application that sends one user message to selected provider 
 
 - This is a prototype/work sample, **not production-ready**. Authentication is optional and off by default; do not expose it publicly or put real confidential data into it.
 - Sensitivity is user-selected, not detected or redacted automatically. Confirmation is a UI/API gate, not a durable consent audit record. Review the exact data and provider before enabling real calls.
-- Mock agents are deterministic local stand-ins, not live models, web search, or independent reasoning agents. The combined recommendation is an application-level synthesis step; it does not demonstrate true agent deliberation.
+- Mock agents are deterministic local stand-ins, not live models, web search, or independent reasoning agents. A mock discussion demonstrates the workflow, not actual model deliberation or consensus quality. Real model review and synthesis need separate validation.
 - Actual model weights and production deployment have not been validated in the automated synthetic tests. Local inference tests use fake loopback runtimes. Real calls may incur charges and require provider credentials.
-- SQLite and the current single-user/local-network setup are intended for development and evaluation, not multi-user workloads or hardened deployment.
+- SQLite and the current single-user/local-network setup are intended for development and evaluation, not multi-user workloads or hardened deployment. Stop/cancel ends the application’s wait and prevents queued work; a model server or hosted SDK may continue generation after its client disconnects. Provider fee estimates are zero for local/mock success, unknown for hosted work unless a fee is actually available. Local hardware and electricity are not included. Token totals cover only provider-reported usage, and failure rates include blocked, cancelled, and timed-out attempts.
 
 ## Quick start: local models (no API keys)
 
@@ -38,37 +60,39 @@ A local-first chat application that sends one user message to selected provider 
 
    If already running, configure local-only mode in that runtime instead of starting a second server. Install your chosen model yourself (for example `ollama pull qwen3:8b`), and check `ollama list`. Model downloads can be large and require a network connection. This application never downloads models or enables cloud mode.
 
-2. Run the backend and frontend below. Keep `ENABLE_REAL_PROVIDERS=false`.
+2. Start the single-command local launcher below; it explicitly disables hosted inference.
 3. Open **Settings → Local models**. The app discovers installed Ollama models from `http://127.0.0.1:11434`. Use **Discover** to refresh; **Test** sends one synthetic message to the selected local model. Select the models and roles for your room and begin a chat.
-4. The activity panel displays actual queued, running, succeeded, failed, and blocked lifecycle events, along with elapsed response time when recorded. Calls run sequentially to limit VRAM pressure. It never shows prompts or separate reasoning traces.
+4. The activity panel displays actual queued, running, succeeded, failed, and blocked lifecycle events, along with elapsed response time when recorded. Concurrency is configurable; start with one call at a time to limit VRAM pressure on a shared GPU. It never shows prompts or separate reasoning traces.
 
 For another trusted local runtime (e.g. an OpenAI-compatible llama.cpp or LM Studio server), select **OpenAI-compatible**, enter its loopback URL and port, save and discover. The app uses `/v1/models` and `/v1/chat/completions`. Native Ollama uses `/api/tags` and `/api/chat`. Configuration and discovered model identities are stored in SQLite. Only explicit loopback HTTP addresses are accepted; no URL credentials, remote endpoints, redirects, or environment proxies. Known cloud model aliases and remote metadata are excluded, but the application cannot independently prove that an arbitrary local runtime is not forwarding work remotely. Use a trusted, local-only runtime; never point it at a cloud proxy. No API keys or model downloads are supported through this settings panel.
 
-## Quick start: local backend and frontend
+## Quick start: one-command local demo
 
-Prerequisites: Python 3.12+ and Node.js 22+.
+Prerequisites: Python 3.12+ and Node.js 22+ (including npm). Clone this repository and run from its root:
 
-In a PowerShell terminal, from the repository root, start the backend:
-
-```powershell
-cd execution-console\backend
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-$env:ENABLE_REAL_PROVIDERS = "false"
-Remove-Item Env:OPENAI_API_KEY, Env:ANTHROPIC_API_KEY -ErrorAction SilentlyContinue
-python -m uvicorn app.main:app --reload
-```
-
-In a second terminal, start the frontend:
+**Windows PowerShell**
 
 ```powershell
-cd execution-console\frontend
-npm ci
-npm run dev
+python execution-console/scripts/launch_local.py
 ```
 
-Open the local Vite URL (usually `http://localhost:5173`). If you do not have a runtime, explicitly choose the mock demo in the menu or Settings, send a synthetic message, inspect each reply, then request the combined recommendation. The demo is clearly labelled and does not use live models. Send a follow-up to see conversation context, or select **New chat** to begin an isolated history. No API keys are needed; keep `ENABLE_REAL_PROVIDERS=false` for this demonstration.
+**Linux/macOS**
+
+```sh
+python3 execution-console/scripts/launch_local.py
+```
+
+The launcher creates (or reuses) the backend virtual environment, installs pinned Python dependencies and locked npm dependencies, builds the frontend with the correct API origin, and starts both servers on loopback. First setup uses package registries. It never installs or downloads models, uses paid APIs, starts Ollama, or opens a public listener. If dependencies are already installed, append `--skip-install` to rebuild and launch without reinstalling. Change busy ports with `--api-port 8001 --ui-port 5174`.
+
+Open **http://127.0.0.1:5173** (or the URL logged by the launcher). To try it without any model runtime, select the explicit **mock demo** in Settings. Send this synthetic prompt:
+
+> Our fictional library has 100 repair credits and three small proposals: improve signage (30), add accessible workstations (50), and pilot a help desk (40). Compare trade-offs and recommend a plan.
+
+Review the individual responses, ask for synthesis, and switch to Discussion to examine the review workflow. Mock responses are deterministic, not genuine AI reasoning. For actual local deliberation, follow the Ollama setup above and choose installed models. Use **New chat** for an isolated conversation. Keep the launcher terminal open; Ctrl+C stops only the backend and frontend it started.
+
+The launcher keeps its own local SQLite history in `execution-console/backend/data/local-launch.db`, separate from the earlier development database. It intentionally disables authentication for loopback use only. Do not use it for confidential information, shared-machine access control or public hosting.
+
+See [Reviewer demo](docs/REVIEWER_DEMO.md) for the step-by-step workflow, screenshot capture procedure, and how to interpret monitoring metrics. See [deliberation validation](docs/DELIBERATION_VALIDATION.md) for the latest test results. When neither a model runtime nor the network needed for dependency installation is available, previously installed dependencies and the mock demo can still be used.
 
 For backend-only validation, from `execution-console\backend` run:
 

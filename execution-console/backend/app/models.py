@@ -238,6 +238,8 @@ class ProviderCallResult(BaseModel):
     output: str | None = None
     error: str | None = None
     latency_ms: int = 0
+    input_tokens: int | None = None
+    output_tokens: int | None = None
 
 
 class ProviderRunRecord(BaseModel):
@@ -251,6 +253,8 @@ class ProviderRunRecord(BaseModel):
     error: str | None = None
     latency_ms: int | None = None
     estimated_cost_usd: float | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
     created_at: datetime
 
 
@@ -299,10 +303,12 @@ class ProviderPolicyResponse(BaseModel):
 
 
 class FanoutRequest(BaseModel):
-    selected_providers: list[str] = Field(min_length=1)
+    selected_providers: list[str] = Field(min_length=1, max_length=16)
     provider_roles: dict[str, ProviderRole] | None = None
     external_provider_confirmation: bool = False
     confirmation_note: str | None = Field(default=None, max_length=2000)
+    concurrency: int = Field(default=1, ge=1, le=4)
+    timeout_seconds: float = Field(default=180, ge=0.05, le=300)
 
 
 class FanoutResponse(BaseModel):

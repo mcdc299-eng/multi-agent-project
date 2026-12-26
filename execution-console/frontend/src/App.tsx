@@ -6,7 +6,7 @@ import {
   createRun,
   exportRunJson,
   exportRunMarkdown,
-  fanoutRun,
+  orchestrateRun, getDeliberation, cancelRoom, getOpsMonitor,
   fetchProviderPolicy,
   fetchProviderReadiness,
   followUpRun,
@@ -35,7 +35,7 @@ import type {
   AgentActivityEvent, LocalBackend, LocalModelsState, LocalModelTestResult,
   ArtifactRecord,
   AuthStatusResponse,
-  ChatMode,
+  ChatMode, DeliberationAction, DeliberationState, OrchestrationRequest, OpsMonitor,
   CompressionResponse,
   ConversationTurnBundle,
   ImplementationTarget,
@@ -94,30 +94,11 @@ const LEGACY_PROVIDER_DISPLAY: Record<string, string> = {
   mock_recommender: "Mock Gemini",
 };
 
-/** User-facing room behavior labels; values stay ChatMode for API mapping. */
 const ROOM_BEHAVIORS: { value: ChatMode; roomLabel: string; hint: string }[] = [
-  {
-    value: "ask_individually",
-    roomLabel: "Models answer separately",
-    hint: "Each selected model replies on its own. Use “Build combined recommendation” for a room consensus.",
-  },
-  {
-    value: "debate_options",
-    roomLabel: "Models offer different angles",
-    hint: "Models respond independently; confer manually when you want one joint recommendation.",
-  },
-  {
-    value: "confer_and_recommend",
-    roomLabel: "Build a combined recommendation",
-    hint: "After replies, a joint recommendation is built automatically from the models in the room.",
-  },
-  {
-    value: "solve_together",
-    roomLabel: "Build a proposed next step",
-    hint: "Like confer: joint recommendation focuses on a coordinated plan forward.",
-  },
+  { value: "independent", roomLabel: "Independent", hint: "Each model answers independently. Discuss or synthesize afterward if useful." },
+  { value: "discussion", roomLabel: "Discussion", hint: "Independent replies, then one peer-review round. Add more rounds manually." },
+  { value: "consensus", roomLabel: "Consensus", hint: "Independent replies, one peer-review round, then a selected model synthesizes the results. Agreement is not guaranteed." },
 ];
-
 const DEFAULT_ROOM_PROVIDER_IDS = ["mock_chatgpt", "mock_claude", "mock_gemini"] as const;
 
 const REAL_EXTERNAL_PROVIDER_IDS = ["openai_responses", "anthropic_messages"] as const;
@@ -163,39 +144,15 @@ const EXAMPLE_CHIPS: { label: string; text: string }[] = [
 ];
 
 function mapChatModeToRunType(mode: ChatMode): RunType {
-  switch (mode) {
-    case "ask_individually":
-      return "research";
-    case "confer_and_recommend":
-      return "decision";
-    case "debate_options":
-      return "critique";
-    case "solve_together":
-      return "implementation";
-    default:
-      return "implementation";
-  }
+  return mode === "independent" ? "research" : mode === "discussion" ? "critique" : "decision";
 }
-
-function runTypeToChatMode(rt: RunType): ChatMode {
-  switch (rt) {
-    case "research":
-      return "ask_individually";
-    case "critique":
-      return "debate_options";
-    case "decision":
-      return "confer_and_recommend";
-    case "implementation":
-      return "solve_together";
-    default:
-      return "confer_and_recommend";
-  }
+function metricsText(row: { latency_ms?: number | null; input_tokens?: number | null; output_tokens?: number | null; estimated_cost_usd?: number | null }) {
+  return [
+    row.latency_ms != null ? `${row.latency_ms} ms` : "Time unknown",
+    `Tokens in: ${row.input_tokens ?? "unknown"} · out: ${row.output_tokens ?? "unknown"}`,
+    row.estimated_cost_usd != null ? `Estimated provider fee: $${row.estimated_cost_usd.toLocaleString(undefined, { maximumFractionDigits: 8 })}` : "Provider fee unknown",
+  ].join(" · ");
 }
-
-function shouldAutoConfer(mode: ChatMode): boolean {
-  return mode === "confer_and_recommend" || mode === "solve_together";
-}
-
 const fmtDate = (value?: string | null) => {
   if (!value) {
     return "";
@@ -234,7 +191,18 @@ function agentFriendlyError(displayName: string, err: string): string {
 }
 
 export default function App() {
-  const [chatMode, setChatMode] = useState<ChatMode>("confer_and_recommend");
+  const [chatMode, setChatMode] = useState<ChatMode>("independent");
+  const [synthesizerId, setSynthesizerId] = useState("");
+  const [turnSynthesizerId, setTurnSynthesizerId] = useState("");
+  const [concurrency, setConcurrency] = useState(1);
+  const [timeoutSeconds, setTimeoutSeconds] = useState(180);
+  const [maxRounds, setMaxRounds] = useState(3);
+  const [deliberations, setDeliberations] = useState<Record<string, DeliberationState>>({});
+  const [pendingAction, setPendingAction] = useState<{runId: string; request: OrchestrationRequest} | null>(null);
+  const [roomRunning, setRoomRunning] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const [monitor, setMonitor] = useState<OpsMonitor | null>(null);
+  const [monitorError, setMonitorError] = useState(false);
   const [rawAsk, setRawAsk] = useState("");
   const [sensitivity, setSensitivity] = useState<Sensitivity>("project-related");
   const [target, setTarget] = useState<ImplementationTarget>("cursor");
@@ -340,6 +308,9 @@ export default function App() {
   const onNewChat = () => {
     setExternalProviderConfirm(false);
     setCurrentRunId(null);
+    setPendingAction(null);
+    setTurnSynthesizerId("");
+    setDeliberations({});
     setProviderRuns([]);
     setSynthesis(null);
     setSavedJointMarkdown(null);
@@ -379,6 +350,9 @@ export default function App() {
     setExternalProviderConfirm(false);
     setPendingAgentSend(false);
     setAgentPresetKey("custom");
+    setPendingAction(null);
+    setTurnSynthesizerId("");
+    setDeliberations({});
     setReframe(null);
     setProviderPolicy(null);
     setExportMarkdownText("");
@@ -394,7 +368,7 @@ export default function App() {
       const latest = turns[turns.length - 1];
       setConversationThread(turns);
       setCurrentRunId(latest.run.id);
-      setChatMode(runTypeToChatMode(latest.run.run_type));
+
       setSensitivity(latest.run.sensitivity);
       setEditablePrompt(latest.run.reframed_prompt ?? "");
       setProviderRuns(latest.provider_runs);
@@ -405,7 +379,7 @@ export default function App() {
     } catch {
       setConversationThread(null);
       setCurrentRunId(run.id);
-      setChatMode(runTypeToChatMode(run.run_type));
+
       setSensitivity(run.sensitivity);
       setEditablePrompt(run.reframed_prompt ?? "");
       try {
@@ -436,103 +410,94 @@ export default function App() {
     }));
   };
 
-  const buildRoles = (): Record<string, ProviderRole> =>
-    Object.fromEntries(
-      selectedProviderIds.map((id) => [
-        id,
-        providerRoles[id] ?? DEFAULT_FANOUT_ROLES[id] ?? "researcher",
-      ]),
-    ) as Record<string, ProviderRole>;
+  const makeRequest = (action: DeliberationAction): OrchestrationRequest => {
+    const ids = action === "start"
+      ? selectedProviderIds
+      : [...new Set(providerRuns.map(r => r.provider_id))];
+    const chosenSynth = action === "start" ? synthesizerId : turnSynthesizerId || synthesizerId;
+    const synth = ids.includes(chosenSynth) ? chosenSynth : ids[0] ?? null;
+    return {
+      action, mode: chatMode, selected_providers: ids,
+      provider_roles: Object.fromEntries(ids.map(id => [id, providerRoles[id] ?? providerRuns.find(r => r.provider_id === id)?.provider_role ?? DEFAULT_FANOUT_ROLES[id] ?? "researcher"])),
+      synthesizer_provider_id: synth, concurrency, timeout_seconds: Math.max(10, Math.min(300, Math.round(timeoutSeconds || 10))),
+      max_rounds: maxRounds, external_provider_confirmation: false,
+    };
+  };
 
-  const runFanoutAndMaybeConfer = async (runId: string, pol: ProviderPolicyResponse | null, confirmed = false) => {
-    if (!pol) throw new Error("Could not verify provider policy. No message was sent.");
-    const needsExternalConfirm =
-      Boolean(pol?.requires_any_confirmation) &&
-      selectedProviderIds.some(
-        (id) => providers.find((p) => p.provider_id === id)?.requires_external_network,
-      );
-    if (needsExternalConfirm && !confirmed) {
-      setError("Confirm external models in Settings, close Settings, then tap Continue.");
+  const executeAction = async (runId: string, request: OrchestrationRequest, confirmed = false) => {
+    const ids = [...new Set([...request.selected_providers, ...(request.synthesizer_provider_id ? [request.synthesizer_provider_id] : [])])];
+    const pol = await fetchProviderPolicy(runId, ids);
+    setProviderPolicy(pol);
+    const needsConsent = pol.requires_any_confirmation || ids.some(id => providers.find(p => p.provider_id === id)?.requires_external_network);
+    if (needsConsent && !confirmed) {
+      setPendingAction({runId, request});
       setPendingAgentSend(true);
+      setExternalProviderConfirm(false);
+      setError("Review external provider consent in Settings, then tap Continue.");
       setAgentRoomOpen(true);
       return false;
     }
-    const confirmedExternalSend = confirmed;
     setExternalProviderConfirm(false);
-    await fanoutRun(runId, selectedProviderIds, buildRoles(), {
-      external_provider_confirmation: confirmedExternalSend,
-    });
-    const pr = await listProviderRuns(runId);
-    setProviderRuns(pr);
-    let artifactList = await listArtifacts(runId);
-    setArtifacts(artifactList);
-    if (shouldAutoConfer(chatMode)) {
-      const okRuns = pr
-        .filter((r) => (r.status === "success" || r.status === "ok") && r.output)
-        .map((r) => r.id);
-      try {
-        const syn = await synthesizeRun(runId, okRuns.length > 0 ? okRuns : undefined);
-        setSynthesis(syn);
-        setSavedJointMarkdown(null);
-        artifactList = await listArtifacts(runId);
-        setArtifacts(artifactList);
-      } catch (synErr) {
-        setError(
-          synErr instanceof Error
-            ? synErr.message
-            : "Joint recommendation could not be created. Try “Build combined recommendation”.",
-        );
-      }
-    } else {
-      setSynthesis(null);
-      setSavedJointMarkdown(null);
-    }
-    try {
-      const threadAfter = await getConversationThread(runId);
-      setConversationThread(threadAfter.turns);
-      const last = threadAfter.turns[threadAfter.turns.length - 1];
-      if (last.run.id === runId) {
-        setProviderRuns(last.provider_runs);
-      }
-    } catch {
-      /* ignore thread refresh errors */
-    }
+    setPendingAction(null);
     setPendingAgentSend(false);
+    setRoomRunning(true);
+    try {
+      const data = await orchestrateRun(runId, {...request, external_provider_confirmation: confirmed});
+      setDeliberations(prev => ({...prev, [runId]: data}));
+    } finally {
+      setRoomRunning(false);
+      // Refresh even after cancellation or a partial failure.
+      const [pr, thread, art, deliberation] = await Promise.allSettled([listProviderRuns(runId), getConversationThread(runId), listArtifacts(runId), getDeliberation(runId)]);
+      if (pr.status === "fulfilled") setProviderRuns(pr.value);
+      if (thread.status === "fulfilled") setConversationThread(thread.value.turns);
+      if (art.status === "fulfilled") setArtifacts(art.value);
+      if (deliberation.status === "fulfilled") setDeliberations(prev => ({...prev, [runId]: deliberation.value}));
+    }
     return true;
   };
 
   const onContinueToAgents = async () => {
-    if (!currentRunId) {
-      setError("Start a chat first.");
-      return;
-    }
-    if (selectedProviderIds.length === 0) {
-      setError("Select at least one model in Agent room.");
-      return;
-    }
-    setLoading(true);
-    setError(null);
+    if (!pendingAction || !externalProviderConfirm) return;
+    setLoading(true); setError(null);
     try {
-      let pol: ProviderPolicyResponse | null = providerPolicy;
-      try {
-        pol = await fetchProviderPolicy(currentRunId, selectedProviderIds);
-        setProviderPolicy(pol);
-      } catch {
-        pol = null;
-      }
-      await runFanoutAndMaybeConfer(currentRunId, pol, externalProviderConfirm);
+      const ok = await executeAction(pendingAction.runId, pendingAction.request, true);
+      if (ok && pendingAction.request.action === "start") setRawAsk("");
       await refreshRuns();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unknown error");
-    } finally {
-      setLoading(false);
-    }
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not continue"); }
+    finally { setLoading(false); }
+  };
+
+  const onRoomAction = async (action: "discuss" | "synthesize") => {
+    if (!currentRunId) return;
+    setLoading(true); setError(null);
+    try { await executeAction(currentRunId, makeRequest(action)); await refreshRuns(); }
+    catch (err) { setError(err instanceof Error ? err.message : "Room action failed"); }
+    finally { setLoading(false); }
+  };
+
+  const onStopRoom = async () => {
+    if (!currentRunId || stopping) return;
+    setStopping(true);
+    try {
+      const result = await cancelRoom(currentRunId);
+      if (!result.cancelled) setError("No active room was found to stop. Check activity and try again if needed.");
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not stop room"); }
+    finally { setStopping(false); }
+  };
+
+  const refreshMonitor = async () => {
+    try { setMonitor(await getOpsMonitor()); setMonitorError(false); }
+    catch { setMonitorError(true); }
   };
 
   const onSendToAgents = async () => {
     const message = rawAsk.trim();
     if (!message) {
       setError("Enter a message.");
+      return;
+    }
+    if (chatMode !== "independent" && selectedProviderIds.length < 2) {
+      setError("Discussion and consensus require at least two selected models.");
       return;
     }
     if (selectedProviderIds.length === 0) {
@@ -544,6 +509,7 @@ export default function App() {
     setError(null);
     setExternalProviderConfirm(false);
     setPendingAgentSend(false);
+    setPendingAction(null);
     setSynthesis(null);
     setSavedJointMarkdown(null);
     try {
@@ -569,6 +535,7 @@ export default function App() {
         });
       }
       setCurrentRunId(run.id);
+      setTurnSynthesizerId(synthesizerId);
       setProviderRuns([]);
       setImplementationTask(null);
       setCompression(null);
@@ -588,15 +555,7 @@ export default function App() {
       setReframe(reframed);
       setEditablePrompt(reframed.reframed_prompt);
 
-      let pol: ProviderPolicyResponse | null = null;
-      try {
-        pol = await fetchProviderPolicy(run.id, selectedProviderIds);
-        setProviderPolicy(pol);
-      } catch {
-        setProviderPolicy(null);
-      }
-
-      const ok = await runFanoutAndMaybeConfer(run.id, pol);
+      const ok = await executeAction(run.id, makeRequest("start"));
       if (ok) {
         setRawAsk("");
       }
@@ -637,7 +596,7 @@ export default function App() {
       }
       await refreshRuns();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create joint recommendation");
+      setError(err instanceof Error ? err.message : "Could not create legacy extractive summary");
     } finally {
       setLoading(false);
     }
@@ -727,6 +686,21 @@ export default function App() {
     return () => { cancelled = true; };
   }, [authStatus]);
 
+  const currentDeliberation = currentRunId ? deliberations[currentRunId] : undefined;
+  const isRoomActive = roomRunning || Boolean(currentDeliberation?.active);
+  const turnIds = (conversationThread ?? []).map(t => t.run.id).join(",");
+  useEffect(() => {
+    let cancelled = false;
+    const ids = [...new Set([...turnIds.split(",").filter(Boolean), ...(currentRunId ? [currentRunId] : [])])];
+    void Promise.all(ids.map(async id => {
+      try {
+        const data = await getDeliberation(id);
+        if (!cancelled) setDeliberations(prev => ({...prev, [id]: data}));
+      } catch { /* older records may not have deliberation data */ }
+    }));
+    return () => { cancelled = true; };
+  }, [turnIds, currentRunId]);
+
   useEffect(() => {
     setActivity([]); setActivityError(false);
     if (!currentRunId) return;
@@ -734,44 +708,33 @@ export default function App() {
     let timer: ReturnType<typeof setTimeout> | undefined;
     async function poll() {
       try {
-        const data = await getRunActivity(currentRunId!);
-        if (!cancelled) { setActivity(data.events); setActivityError(false); }
-      } catch {
-        if (!cancelled) setActivityError(true);
-      } finally {
-        if (!cancelled && loading) timer = setTimeout(poll, 700);
-      }
+        const [activityData, data] = await Promise.all([getRunActivity(currentRunId!), getDeliberation(currentRunId!)]);
+        if (!cancelled) {
+          setActivity(activityData.events); setActivityError(false);
+          {
+            const pr = await listProviderRuns(currentRunId!);
+            if (!cancelled) {
+              setProviderRuns(pr);
+              setConversationThread(prev => prev?.map(t => t.run.id === currentRunId ? {...t, provider_runs: pr} : t) ?? null);
+              setDeliberations(prev => ({...prev, [currentRunId!]: data}));
+            }
+          }
+        }
+      } catch { if (!cancelled) setActivityError(true); }
+      finally { if (!cancelled && isRoomActive) timer = setTimeout(poll, 700); }
     }
     void poll();
     return () => { cancelled = true; if (timer) clearTimeout(timer); };
-  }, [currentRunId, loading]);
+  }, [currentRunId, isRoomActive]);
+
+  useEffect(() => { if (agentRoomOpen) void refreshMonitor(); }, [agentRoomOpen, isRoomActive]);
+  useEffect(() => {
+    if (!selectedProviderIds.includes(synthesizerId)) setSynthesizerId(selectedProviderIds[0] ?? "");
+  }, [selectedProviderIds, synthesizerId]);
 
   useEffect(() => {
     setExternalProviderConfirm(false);
   }, [selectedProviderIds, currentRunId]);
-
-  useEffect(() => {
-    if (!currentRunId || selectedProviderIds.length === 0) {
-      setProviderPolicy(null);
-      return;
-    }
-    let cancelled = false;
-    void (async () => {
-      try {
-        const pol = await fetchProviderPolicy(currentRunId, selectedProviderIds);
-        if (!cancelled) {
-          setProviderPolicy(pol);
-        }
-      } catch {
-        if (!cancelled) {
-          setProviderPolicy(null);
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [currentRunId, selectedProviderIds]);
 
   const onGenerateImplementation = async () => {
     if (!currentRunId) {
@@ -958,7 +921,7 @@ export default function App() {
           className="ec-select"
           value={chatMode}
           onChange={(e) => setChatMode(e.target.value as ChatMode)}
-          disabled={loading}
+          disabled={loading || isRoomActive}
         >
           {ROOM_BEHAVIORS.map((m) => (
             <option key={m.value} value={m.value}>
@@ -970,12 +933,25 @@ export default function App() {
       <p className="ec-help">{ROOM_BEHAVIORS.find((m) => m.value === chatMode)?.hint}</p>
 
       <label className="ec-input-wrap">
+        <span className="ec-label">Synthesizing model</span>
+        <select className="ec-select" value={synthesizerId} disabled={loading || isRoomActive || pendingAgentSend} onChange={e => setSynthesizerId(e.target.value)}>
+          {!selectedProviderIds.length && <option value="">Select models first</option>}
+          {selectedProviderIds.map(id => <option key={id} value={id}>{providerDisplayName(id)}</option>)}
+        </select>
+      </label>
+      <div className="ec-room-limits">
+        <label className="ec-input-wrap"><span className="ec-label">Concurrent calls</span><select className="ec-select" value={concurrency} disabled={loading || isRoomActive || pendingAgentSend} onChange={e=>setConcurrency(Number(e.target.value))}>{[1,2,3,4].map(v=><option key={v}>{v}</option>)}</select></label>
+        <label className="ec-input-wrap"><span className="ec-label">Timeout per call (s)</span><input className="ec-select" type="number" min={10} max={300} value={timeoutSeconds || ""} disabled={loading || isRoomActive || pendingAgentSend} onChange={e=>setTimeoutSeconds(Number(e.target.value))} onBlur={()=>setTimeoutSeconds(v=>Math.max(10,Math.min(300,Math.round(v || 10))))}/></label>
+        <label className="ec-input-wrap"><span className="ec-label">Maximum peer rounds</span><select className="ec-select" value={maxRounds} disabled={loading || isRoomActive || pendingAgentSend} onChange={e=>setMaxRounds(Number(e.target.value))}>{[1,2,3,4,5].map(v=><option key={v}>{v}</option>)}</select></label>
+      </div>
+      <p className="ec-help">Discussion and synthesis on a completed turn use that turn's original participants. Choose its synthesis model beside the result controls. For local GPUs, one concurrent call is safest.</p>
+      <label className="ec-input-wrap">
         <span className="ec-label">Room preset</span>
         <select
           className="ec-select"
           value={agentPresetKey}
           onChange={(e) => applyAgentPreset(e.target.value)}
-          disabled={loading}
+          disabled={loading || isRoomActive}
         >
           {AGENT_PRESETS.map((p) => (
             <option key={p.key} value={p.key}>
@@ -994,16 +970,15 @@ export default function App() {
         }}
       />
 
-      {providerPolicy && providerPolicy.requires_any_confirmation ? (
+      {pendingAction && providerPolicy ? (
         <div className="ec-external-warn">
-          <strong>External models need confirmation</strong>
+          <strong>External models need confirmation · {pendingAction.request.action}</strong>
           <p>
-            This conversation is classified as <code>{providerPolicy.sensitivity}</code>. Confirm before its current
-            message and any included prior conversation context are sent to selected external AI providers.
+            This request is classified as <code>{providerPolicy.sensitivity}</code>. Confirm before the pending action sends the current message, included context, and (when applicable) model answers or peer reviews to the listed external AI providers.
           </p>
           <ul>
             {providerPolicy.decisions
-              .filter((d) => d.requires_confirmation)
+              .filter((d) => d.requires_confirmation || providers.find(p => p.provider_id === d.provider_id)?.requires_external_network)
               .map((d) => (
                 <li key={d.provider_id}>
                   <code>{d.provider_id}</code> — {d.reason}
@@ -1015,9 +990,9 @@ export default function App() {
               type="checkbox"
               checked={externalProviderConfirm}
               onChange={(e) => setExternalProviderConfirm(e.target.checked)}
-              disabled={loading}
+              disabled={loading || isRoomActive}
             />
-            <span>I understand this sends this message and included conversation context to the selected external AI providers.</span>
+            <span>I authorize this pending action to send its required context to the listed external AI providers.</span>
           </label>
         </div>
       ) : null}
@@ -1077,6 +1052,18 @@ export default function App() {
         })}
       </div>
 
+      <details className="ec-real-providers-panel">
+        <summary className="ec-real-providers-title">Runtime status &amp; metrics</summary>
+        <button className="ec-btn ec-btn-secondary ec-btn-small" type="button" onClick={() => void refreshMonitor()}>Refresh metrics</button>
+        {monitorError && <p role="status" className="ec-help">Could not load current metrics.</p>}
+        {monitor && <div className="ec-ops-monitor">
+          <p>Storage: {monitor.storage_ok ? "OK" : "Unavailable"} · Active rooms: {monitor.active_runs}</p>
+          <p>Local runtime: {monitor.local_runtime.connected ? "Connected" : "Disconnected"} ({monitor.local_runtime.backend})</p>
+          {monitor.local_runtime.error && <p className="ec-help">{monitor.local_runtime.error}</p>}
+          {monitor.providers.map(row => <div key={row.provider_id} className="ec-ops-row"><strong>{providerDisplayName(row.provider_id)}</strong><p>{row.calls} calls · {row.failed} failed ({row.calls ? (100 * row.failed / row.calls).toFixed(1) : "0.0"}%) · {metricsText({...row, latency_ms: row.mean_latency_ms})}</p></div>)}
+          {!monitor.providers.length && <p className="ec-help">No provider call metrics recorded.</p>}
+        </div>}
+      </details>
       <details className="ec-real-providers-panel">
         <summary className="ec-real-providers-title">Optional hosted providers</summary>
         <p className="ec-help">
@@ -1209,7 +1196,7 @@ export default function App() {
         <h3 className="ec-advanced-h">Prompt (reframed)</h3>
         <ReframedPromptPanel reframe={reframe} editablePrompt={editablePrompt} onPromptChange={setEditablePrompt} />
         <div className="ec-actions">
-          <button type="button" className="ec-btn ec-btn-secondary" onClick={onReframe} disabled={loading}>
+          <button type="button" className="ec-btn ec-btn-secondary" onClick={onReframe} disabled={loading || isRoomActive}>
             Regenerate structured prompt
           </button>
         </div>
@@ -1220,11 +1207,11 @@ export default function App() {
             type="button"
             className="ec-btn ec-btn-secondary"
             onClick={onGenerateImplementation}
-            disabled={loading}
+            disabled={loading || isRoomActive}
           >
             Generate handoff prompt
           </button>
-          <button type="button" className="ec-btn ec-btn-secondary" onClick={onCompress} disabled={loading}>
+          <button type="button" className="ec-btn ec-btn-secondary" onClick={onCompress} disabled={loading || isRoomActive}>
             Compress to action summary
           </button>
         </div>
@@ -1254,10 +1241,10 @@ export default function App() {
         />
         <h3 className="ec-advanced-h">Export</h3>
         <div className="ec-export-actions">
-          <button type="button" className="ec-btn ec-btn-secondary" onClick={onExportMarkdown} disabled={loading}>
+          <button type="button" className="ec-btn ec-btn-secondary" onClick={onExportMarkdown} disabled={loading || isRoomActive}>
             Export Markdown
           </button>
-          <button type="button" className="ec-btn ec-btn-secondary" onClick={onExportJson} disabled={loading}>
+          <button type="button" className="ec-btn ec-btn-secondary" onClick={onExportJson} disabled={loading || isRoomActive}>
             Export JSON
           </button>
         </div>
@@ -1298,7 +1285,7 @@ export default function App() {
                   className="ec-input"
                   value={loginUsername}
                   onChange={(e) => setLoginUsername(e.target.value)}
-                  disabled={loading}
+                  disabled={loading || isRoomActive}
                 />
               </label>
               <label className="ec-input-wrap">
@@ -1308,10 +1295,10 @@ export default function App() {
                   className="ec-input"
                   value={loginPassword}
                   onChange={(e) => setLoginPassword(e.target.value)}
-                  disabled={loading}
+                  disabled={loading || isRoomActive}
                 />
               </label>
-              <button type="button" className="ec-btn ec-btn-primary ec-btn-block" onClick={onLogin} disabled={loading}>
+              <button type="button" className="ec-btn ec-btn-primary ec-btn-block" onClick={onLogin} disabled={loading || isRoomActive}>
                 Log in
               </button>
             </>
@@ -1326,14 +1313,14 @@ export default function App() {
     <div className="ec-shell ec-chat-shell">
       {navOpen && <aside className="ec-sidebar ec-chat-nav" aria-label="Navigation">
         <div className="ec-sidebar-brand">Chats <button className="ec-icon-btn" type="button" onClick={() => setNavOpen(false)} aria-label="Hide chat menu">×</button></div>
-        <button type="button" className="ec-btn ec-btn-primary ec-btn-sidebar-primary" onClick={onNewChat} disabled={loading}>
+        <button type="button" className="ec-btn ec-btn-primary ec-btn-sidebar-primary" onClick={onNewChat} disabled={loading || isRoomActive}>
           New chat
         </button>
         <button
           type="button"
           className="ec-btn ec-btn-ghost ec-btn-sidebar-secondary"
           onClick={() => void refreshRuns()}
-          disabled={loading}
+          disabled={loading || isRoomActive}
         >
           Refresh
         </button>
@@ -1347,7 +1334,7 @@ export default function App() {
                 type="button"
                 key={run.id}
                 className={`ec-sidebar-chat-item ${sidebarRunIsActive(run) ? "is-active" : ""}`}
-                disabled={loading} onClick={() => { if (window.innerWidth < 920) setNavOpen(false); void selectRun(run); }}
+                disabled={loading || isRoomActive} onClick={() => { if (window.innerWidth < 920) setNavOpen(false); void selectRun(run); }}
               >
                 <span className="ec-sidebar-chat-preview">{runPreview(run)}</span>
                 {fmtDate(run.created_at) ? (
@@ -1367,7 +1354,7 @@ export default function App() {
                 <span className="ec-sidebar-account-user" title={authStatus.username ?? ""}>
                   {authStatus.username ?? "Signed in"}
                 </span>
-                <button type="button" className="ec-btn ec-btn-ghost ec-btn-tiny" onClick={onLogout} disabled={loading}>
+                <button type="button" className="ec-btn ec-btn-ghost ec-btn-tiny" onClick={onLogout} disabled={loading || isRoomActive}>
                   Log out
                 </button>
               </>
@@ -1395,7 +1382,7 @@ export default function App() {
               <div className="ec-empty-state">
                 <h2 className="ec-empty-title">What should the models help with?</h2>
                 <p className="ec-empty-sub">
-                  Ask your selected local models a question. Compare their replies or generate a combined recommendation.
+                  Ask your selected local models a question. Compare independent replies, run peer discussion, or ask a model for synthesis.
                 </p>
                 {selectedProviderIds.length === 0 && <div className="ec-start-actions"><button type="button" className="ec-btn ec-btn-primary" onClick={() => setAgentRoomOpen(true)}>Connect local models</button><button type="button" className="ec-btn ec-btn-ghost" onClick={() => applyAgentPreset("balanced")}>Try mock demo</button></div>}
                 <div className="ec-empty-chips">
@@ -1429,12 +1416,12 @@ export default function App() {
                       </article>
                       {prs.length === 0 ? (
                         isLastTurn ? (
-                          <p className="ec-muted ec-conversation-wait">Waiting for replies…</p>
+                          <p className="ec-muted ec-conversation-wait">{pendingAgentSend ? "Waiting for your external provider consent…" : isRoomActive || loading ? "Waiting for replies…" : currentDeliberation?.cancelled ? "Room stopped before replies arrived." : "No replies recorded."}</p>
                         ) : null
                       ) : (
                         prs.map((pr) => {
                           const name = pr.model && pr.provider_id.startsWith("local_") ? pr.model : providerDisplayName(pr.provider_id);
-                          const isErr = pr.status === "error" || (pr.error && !pr.output);
+                          const isErr = !["success", "ok"].includes(pr.status) || (pr.error && !pr.output);
                           return (
                             <article key={pr.id} className={`ec-participant ${isErr ? "is-error" : ""}`}>
                               <div className="ec-participant-head">
@@ -1455,6 +1442,7 @@ export default function App() {
                               ) : (
                                 <div className="ec-participant-body">{pr.output}</div>
                               )}
+                              <p className="ec-participant-meta">{metricsText(pr)} · {pr.status}</p>
                               {isErr && pr.error ? (
                                 <details className="ec-participant-details">
                                   <summary>Details</summary>
@@ -1470,7 +1458,6 @@ export default function App() {
                                         ? `Internal routing: ${PROVIDER_ROLE_LABELS[pr.provider_role] ?? pr.provider_role}`
                                         : "",
                                       pr.model ? `Model: ${pr.model}` : "",
-                                      pr.latency_ms != null ? `${pr.latency_ms} ms` : "",
                                       pr.status ? `Status: ${pr.status}` : "",
                                     ]
                                       .filter(Boolean)
@@ -1482,9 +1469,27 @@ export default function App() {
                           );
                         })
                       )}
-                      {isLastTurn ? (
-                        <section className="ec-joint-simple">
-                          <div className="ec-joint-role">Combined recommendation</div>
+                      {deliberations[bundle.run.id]?.messages.map(msg => (
+                        <article key={msg.id} className={`ec-participant ${msg.phase === "synthesis" ? "ec-synthesis-result" : ""} ${msg.status !== "success" ? "is-error" : ""}`}>
+                          <div className="ec-participant-head"><span className="ec-participant-name">{msg.phase === "peer_review" ? `Peer review · round ${msg.round_index}` : "Model synthesis"} · {msg.model ?? providerDisplayName(msg.provider_id)}</span>
+                            {msg.output && <CopyButton label="text" text={msg.output} onError={setError} className="ec-btn ec-btn-ghost ec-btn-tiny"/>}
+                          </div>
+                          {msg.output && <div className="ec-participant-body">{msg.output}</div>}
+                          {msg.error && <p className="ec-participant-error">{msg.error}</p>}
+                          <p className="ec-participant-meta">{msg.status} · {metricsText(msg)}</p>
+                        </article>
+                      ))}
+                      {isLastTurn && (
+                        <>
+                        {currentDeliberation?.cancelled && <p className="ec-help" role="status">Room stopped. Completed results are retained.</p>}
+                        <div className="ec-deliberation-controls">
+                          <span className="ec-muted">Peer rounds: {currentDeliberation?.round_count ?? 0}/{maxRounds}</span>
+                          {prs.length > 0 && <label className="ec-input-wrap ec-turn-synth-select"><span className="ec-label">Synthesis model</span><select aria-label="Synthesizer for this turn" className="ec-select" value={prs.some(r=>r.provider_id === (turnSynthesizerId || synthesizerId)) ? turnSynthesizerId || synthesizerId : prs[0].provider_id} disabled={loading || isRoomActive || pendingAgentSend} onChange={e=>setTurnSynthesizerId(e.target.value)}>{[...new Set(prs.map(r=>r.provider_id))].map(id=><option key={id} value={id}>{providerDisplayName(id)}</option>)}</select></label>}
+                          <button className="ec-btn ec-btn-secondary" type="button" disabled={loading || isRoomActive || pendingAgentSend || !currentDeliberation || prs.filter(r => ["success","ok"].includes(r.status) && r.output).length < 2 || (currentDeliberation.round_count >= maxRounds)} onClick={() => void onRoomAction("discuss")}>Discuss again</button>
+                          <button className="ec-btn ec-btn-secondary" type="button" disabled={loading || isRoomActive || pendingAgentSend || !currentDeliberation || !prs.some(r => ["success","ok"].includes(r.status) && r.output)} onClick={() => void onRoomAction("synthesize")}>Synthesize</button>
+                        </div>
+                        <details className="ec-joint-simple">
+                          <summary className="ec-joint-role">Legacy extractive summary (not model synthesis)</summary>
                           {synthesis ? (
                             <>
                               <div className="ec-joint-main">{synthesis.best_answer}</div>
@@ -1527,22 +1532,23 @@ export default function App() {
                           ) : savedJointMarkdown ? (
                             <pre className="ec-msg-pre ec-msg-pre-plain">{savedJointMarkdown}</pre>
                           ) : (
-                            <p className="ec-muted ec-joint-empty">No joint recommendation yet.</p>
+                            <p className="ec-muted ec-joint-empty">No legacy extractive summary yet.</p>
                           )}
                           <button
                             type="button"
                             className="ec-btn ec-btn-secondary ec-btn-confer"
                             onClick={onConferOnRecommendation}
                             disabled={
-                              loading ||
+                              loading || isRoomActive || pendingAgentSend ||
                               !currentRunId ||
                               !prs.some((r) => (r.status === "success" || r.status === "ok") && r.output)
                             }
                           >
-                            Build combined recommendation
+                            Build legacy extractive summary
                           </button>
-                        </section>
-                      ) : null}
+                        </details>
+                        </>
+                      )}
                     </div>
                   );
                 })}
@@ -1575,20 +1581,22 @@ export default function App() {
                   Models &amp; settings
                 </button>
                 {pendingAgentSend ? (
-                  <button
+                  <><button
                     type="button"
                     className="ec-btn ec-btn-secondary"
                     onClick={onContinueToAgents}
-                    disabled={loading}
+                    disabled={loading || !externalProviderConfirm}
                   >
                     Continue
-                  </button>
+                  </button><button className="ec-btn ec-btn-ghost" type="button" onClick={() => {setPendingAgentSend(false); setPendingAction(null); setExternalProviderConfirm(false); setError(null);}}>Cancel pending action</button></>
                 ) : null}
+                {isRoomActive && <span className="ec-muted" role="status">Room running…</span>}
+                {isRoomActive && <button className="ec-btn ec-btn-secondary ec-stop-room" type="button" disabled={stopping} onClick={() => void onStopRoom()}>{stopping ? "Stopping…" : "Stop entire room"}</button>}
                 <button
                   type="button"
                   className="ec-btn ec-btn-primary ec-composer-ask"
                   onClick={onSendToAgents}
-                  disabled={loading}
+                  disabled={loading || isRoomActive || pendingAgentSend}
                 >
                   Ask
                 </button>
@@ -1604,7 +1612,7 @@ export default function App() {
         <ol className="ec-activity-list" aria-live="polite">
           {activity.map(event => <li key={event.id} className={`ec-event ec-event-${event.stage}`}>
             <div className="ec-event-main"><strong>{event.model || (event.provider_id ? providerDisplayName(event.provider_id) : "Room")}</strong><span>{event.stage.replace(/_/g, " ")}</span></div>
-            <p>{fmtDate(event.created_at)}{event.latency_ms != null ? ` · ${event.latency_ms} ms` : ""}</p>
+            <p>{fmtDate(event.created_at)}{event.phase ? ` · ${event.phase.replace(/_/g, " ")}` : ""}{event.round_index != null ? ` · round ${event.round_index}` : ""}{(["succeeded", "failed", "timeout", "cancelled", "blocked"].includes(event.stage) && event.provider_id) ? ` · ${metricsText(event)}` : ""}</p>
             {event.detail ? <p>{event.detail}</p> : null}
           </li>)}
         </ol>

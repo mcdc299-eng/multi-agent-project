@@ -29,6 +29,8 @@ def save_provider_run(
     error: str | None,
     latency_ms: int | None,
     estimated_cost_usd: float | None,
+    input_tokens: int | None = None,
+    output_tokens: int | None = None,
 ) -> ProviderRunRecord:
     get_run(run_id)
     pr_id = str(uuid4())
@@ -38,8 +40,8 @@ def save_provider_run(
             """
             INSERT INTO provider_runs (
                 id, run_id, provider_id, provider_role, model, status,
-                output, error, latency_ms, estimated_cost_usd, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                output, error, latency_ms, estimated_cost_usd, input_tokens, output_tokens, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 pr_id,
@@ -52,6 +54,8 @@ def save_provider_run(
                 error,
                 latency_ms,
                 estimated_cost_usd,
+                input_tokens,
+                output_tokens,
                 created_at,
             ),
         )

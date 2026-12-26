@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from app.db import get_connection
 from app.services.run_store import get_run
 
-Stage = Literal["queued", "running", "succeeded", "failed", "blocked", "fanout_complete"]
+Stage = Literal["queued", "running", "succeeded", "failed", "blocked", "fanout_complete", "cancelled", "timeout"]
 
 
 class AgentActivity(BaseModel):
@@ -20,6 +20,11 @@ class AgentActivity(BaseModel):
     created_at: datetime
     latency_ms: int | None
     detail: str | None
+    phase: str | None = None
+    round_index: int | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    estimated_cost_usd: float | None = None
 
 
 class AgentActivityResponse(BaseModel):
@@ -27,11 +32,14 @@ class AgentActivityResponse(BaseModel):
 
 
 def record_activity(run_id: str, stage: Stage, provider_id: str | None = None,
-                    model: str | None = None, latency_ms: int | None = None, detail: str | None = None) -> None:
+                    model: str | None = None, latency_ms: int | None = None, detail: str | None = None,
+                    phase: str | None = None, round_index: int | None = None,
+                    input_tokens: int | None = None, output_tokens: int | None = None,
+                    estimated_cost_usd: float | None = None) -> None:
     with get_connection() as conn:
         conn.execute(
-            "INSERT INTO agent_activity(run_id,provider_id,model,stage,created_at,latency_ms,detail) VALUES(?,?,?,?,?,?,?)",
-            (run_id, provider_id, model, stage, datetime.now(timezone.utc).isoformat(), latency_ms, detail),
+            "INSERT INTO agent_activity(run_id,provider_id,model,stage,created_at,latency_ms,detail,phase,round_index,input_tokens,output_tokens,estimated_cost_usd) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+            (run_id, provider_id, model, stage, datetime.now(timezone.utc).isoformat(), latency_ms, detail, phase, round_index, input_tokens, output_tokens, estimated_cost_usd),
         )
         conn.commit()
 
