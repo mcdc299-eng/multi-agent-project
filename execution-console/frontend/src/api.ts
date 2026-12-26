@@ -230,3 +230,30 @@ export function login(input: {
 export function logout(): Promise<{ status: string }> {
   return postJson<{ status: string }>("/auth/logout", {});
 }
+
+export function getLocalModels(): Promise<import("./types").LocalModelsState> {
+  return getJson("/local-models");
+}
+
+export async function saveLocalSettings(input: {
+  backend: import("./types").LocalBackend;
+  base_url: string;
+}): Promise<import("./types").LocalModelsState> {
+  const response = await fetch(`${BASE_URL}/local-models/settings`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify(input),
+  });
+  if (!response.ok) throw new Error(`Settings request failed (${response.status}): ${await response.text()}`);
+  return response.json();
+}
+export function discoverLocalModels(): Promise<import("./types").LocalModelsState> {
+  return postJson("/local-models/discover", {});
+}
+export function testLocalModel(provider_id: string): Promise<import("./types").LocalModelTestResult> {
+  return postJson("/local-models/test", { provider_id });
+}
+export function getRunActivity(runId: string): Promise<{events: import("./types").AgentActivityEvent[]}> {
+  return getJson(`/runs/${encodeURIComponent(runId)}/activity`);
+}

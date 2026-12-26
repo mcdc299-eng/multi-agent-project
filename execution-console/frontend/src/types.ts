@@ -266,3 +266,34 @@ export interface AuthStatusResponse {
   misconfigured: boolean;
   config_error?: string | null;
 }
+
+export type LocalBackend = "ollama" | "openai-compatible";
+export interface LocalModelEntry {
+  provider_id: string;
+  model: string;
+  display_name: string;
+}
+export interface LocalModelsState {
+  backend: LocalBackend;
+  base_url: string;
+  connected: boolean;
+  models: LocalModelEntry[];
+  error: string | null;
+}
+export interface LocalModelTestResult {
+  provider_id: string;
+  status: "success" | "error";
+  output: string | null;
+  error: string | null;
+  latency_ms: number | null;
+}
+export interface AgentActivityEvent {
+  id: number;
+  run_id: string;
+  provider_id: string | null;
+  model: string | null;
+  stage: "queued" | "running" | "succeeded" | "failed" | "blocked" | "fanout_complete";
+  created_at: string;
+  latency_ms: number | null;
+  detail: string | null;
+}

@@ -124,7 +124,7 @@ def execute_synthesis(run_id: str, payload: SynthesisRequest) -> SynthesisRespon
     reason_bullets: list[str] = []
     for r in sorted(selected, key=lambda x: x.provider_id):
         line = _first_substantive_line(r.output)
-        label = _agent_label(r.provider_id)
+        label = (r.model or "Local model") if r.provider_id.startswith("local_") else _agent_label(r.provider_id)
         reason_bullets.append(f"- **{label}**: {line}")
 
     if kind == "shopping_laptops":
@@ -300,6 +300,15 @@ def execute_synthesis(run_id: str, payload: SynthesisRequest) -> SynthesisRespon
             )
         else:
             best_next_action = "Review the agent replies above, then take one small concrete step to validate your riskiest assumption."
+
+    if any(r.provider_id.startswith("local_") for r in selected):
+        best_answer = "\n".join(["### Combined response excerpts", "This is a deterministic summary of saved replies, not additional model deliberation.", "", *reason_bullets])
+        why = "The console collects the first substantive text from each selected model's saved reply."
+        important_disagreements = "Disagreement was not independently evaluated. Compare the full individual replies."
+        missing_assumptions = "No independent fact checking or additional model judgment was run."
+        confidence = "Not measured."
+        evidence_quality = "Extractive summary only; the original replies are available in the conversation."
+        best_next_action = "Review the individual model replies and choose the next step."
 
     out_type = _pick_compressed_type(run)
 

@@ -13,6 +13,7 @@ from app.providers.mock_providers import (
     MockScaffoldCriticProvider,
 )
 from app.providers.openai_provider import OpenAIResponsesProvider
+from app.providers.local_provider import list_local_adapters
 
 """Map legacy mock IDs to canonical room mocks (same adapter behavior)."""
 LEGACY_MOCK_PROVIDER_ALIASES: dict[str, str] = {
@@ -50,7 +51,7 @@ def resolve_provider_id(provider_id: str) -> str:
 
 
 def list_provider_capabilities() -> list[ProviderCapability]:
-    caps: list[ProviderCapability] = []
+    caps: list[ProviderCapability] = [adapter.capabilities for adapter in list_local_adapters()]
     for key in _MOCK_ORDER:
         caps.append(_ADAPTERS[key].capabilities)
     for key in ("openai_responses", "anthropic_messages"):
@@ -59,11 +60,14 @@ def list_provider_capabilities() -> list[ProviderCapability]:
 
 
 def get_available_provider_ids() -> list[str]:
-    return sorted(_ADAPTERS.keys())
+    return sorted([*list(_ADAPTERS.keys()), *(adapter.provider_id for adapter in list_local_adapters())])
 
 
 def get_provider(provider_id: str) -> ProviderAdapter:
-    adapter = _ADAPTERS.get(resolve_provider_id(provider_id))
+    canonical = resolve_provider_id(provider_id)
+    adapter = _ADAPTERS.get(canonical)
+    if adapter is None and canonical.startswith("local_"):
+        adapter = next((a for a in list_local_adapters() if a.provider_id == canonical), None)
     if adapter is None:
         raise KeyError(provider_id)
     return adapter

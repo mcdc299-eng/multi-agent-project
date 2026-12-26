@@ -145,4 +145,23 @@ def initialize_database() -> None:
             ON decision_records (run_id, created_at ASC)
             """
         )
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS local_model_settings (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                state TEXT NOT NULL
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS agent_activity (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                run_id TEXT NOT NULL,
+                provider_id TEXT,
+                model TEXT,
+                stage TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                latency_ms INTEGER,
+                detail TEXT
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_activity_run ON agent_activity(run_id,id)")
         conn.commit()

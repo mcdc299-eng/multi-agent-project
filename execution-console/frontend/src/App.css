@@ -1511,3 +1511,68 @@ body {
   padding: 6px 12px;
   font-size: 13px;
 }
+
+/* Local-first workspace: navigation, central conversation, optional event timeline. */
+:root {
+  --ec-bg: #f7f8fa;
+  --ec-sidebar: #f1f3f6;
+  --ec-border: #dfe4ec;
+  --ec-text: #172334;
+  --ec-muted: #536276;
+  --ec-primary: #1e4c85;
+  --ec-primary-hover: #173d6c;
+  --ec-accent: #375e90;
+  --ec-accent-soft: #e8effa;
+  --ec-user-bubble: #e8effa;
+  --ec-agent-surface: #fff;
+  --ec-chat-max: 760px;
+}
+.ec-chat-shell { height: 100dvh; min-height: 0; width: 100%; overflow: hidden; position: relative; display:flex; flex-direction:row; }
+.ec-chat-shell .ec-chat-nav { max-height:none; flex:0 0 244px; min-height:0; overflow-y:auto; border-right:1px solid var(--ec-border); border-bottom:0; }
+.ec-chat-shell .ec-sidebar-brand { display:flex; align-items:center; justify-content:space-between; }
+.ec-chat-shell .ec-sidebar-chats { min-height:50px; flex:1; overflow-y:auto; }
+.ec-workspace { flex:1; display:flex; flex-direction:column; min-width:0; min-height:0; }
+.ec-topbar { flex-shrink:0; display:flex; min-height:60px; align-items:center; gap:12px; padding:8px 22px; background:#fff; border-bottom:1px solid var(--ec-border); box-sizing:border-box; }
+.ec-topbar-title { flex:1; min-width:0; display:flex; flex-direction:column; line-height:1.25; }
+.ec-topbar-title strong {font-size:1rem; font-weight:650;}
+.ec-topbar-title span {font-size:.72rem;color:var(--ec-muted); margin-top:4px;}
+.ec-icon-btn { border:0; background:transparent; color:var(--ec-text); font-size:1.22rem; padding:6px 10px; border-radius:8px; cursor:pointer; min-height:36px; }
+.ec-icon-btn:hover,.ec-icon-btn:focus-visible {background:var(--ec-accent-soft);}
+.ec-chat-grid { display:flex; flex:1; min-height:0; min-width:0; }
+.ec-chat-shell .ec-main { min-width:0; min-height:0; height:100%; flex:1; overflow:hidden; }
+.ec-chat-shell .ec-main-inner { min-height:0; height:100%; max-height:100%; overflow:hidden; }
+.ec-chat-shell .ec-conversation-scroll { overflow-y:auto; flex:1; min-height:0; }
+.ec-chat-shell .ec-footer-stack { flex-shrink:0; }
+.ec-chat-shell .ec-participant { box-shadow:none; border-radius:10px; }
+.ec-chat-shell .ec-composer { box-shadow:0 3px 14px rgba(20,32,50,.06); }
+.ec-activity-panel { width:286px; flex:0 0 286px; border-left:1px solid var(--ec-border); background:#fff; padding:18px 15px; box-sizing:border-box; overflow:auto; }
+.ec-activity-header {display:flex; justify-content:space-between; align-items:flex-start;}
+.ec-activity-header h2,.ec-settings-title h3 {font-size:.98rem; margin:0;}
+.ec-activity-header p {margin-top:3px;}
+.ec-activity-list {padding:0;list-style:none;margin:18px 0 0;}
+.ec-event { border-left:2px solid #b1bfce; padding:10px 0 10px 12px; position:relative; }
+.ec-event::before { content:""; position:absolute;width:8px;height:8px;background:#8799ae; border-radius:50%; left:-5px;top:16px; }
+.ec-event-running::before {background:#306bbe;}
+.ec-event-succeeded::before,.ec-event-fanout_complete::before {background:#248053;}
+.ec-event-failed::before,.ec-event-blocked::before {background:#a23c32;}
+.ec-event-main { display:flex; flex-direction:column; gap:2px; font-size:.8rem; overflow-wrap:anywhere; }
+.ec-event-main strong { font-weight:600;}
+.ec-event-main span { text-transform:capitalize; color:var(--ec-muted);font-size:.76rem;}
+.ec-event p { margin:3px 0; font-size:.7rem; color:var(--ec-muted); }
+.ec-local-setup { padding:14px; background:#f3f6fb; border:1px solid var(--ec-border); border-radius:12px; margin:8px 0 20px; }
+.ec-settings-title {display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.ec-online {color:#277449;font-size:.75rem;font-weight:600;}
+.ec-provider-type { margin-left:auto; font-size:.7rem; color:var(--ec-muted);}
+.ec-start-actions {display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px; margin:16px 0;}
+.ec-chat-shell .ec-real-providers-title {cursor:pointer;}
+.ec-chat-shell .ec-top-control {white-space:nowrap;}
+@media(max-width:1119px) {
+  .ec-activity-panel { position:absolute; right:0; top:60px; bottom:0; z-index:12; max-width:min(325px,90vw); width:325px; box-shadow:-8px 0 30px rgba(16,31,49,.12); }
+}
+@media(max-width:919px) {
+  .ec-chat-shell .ec-chat-nav {position:absolute; left:0; top:0; bottom:0; width:min(288px,90vw); z-index:15; box-shadow:8px 0 30px rgba(16,31,49,.12);}
+  .ec-topbar {padding:7px 10px; gap:4px; min-height:60px;}
+  .ec-topbar-title span {font-size:.68rem;}
+  .ec-topbar-title strong {font-size:.9rem;}
+  .ec-top-control {padding:6px!important; font-size:.75rem!important;}
+}

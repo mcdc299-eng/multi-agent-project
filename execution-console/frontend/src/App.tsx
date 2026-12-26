@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 
 import {
+  discoverLocalModels, getLocalModels, saveLocalSettings, testLocalModel, getRunActivity,
   compressPersistedRun,
   createRun,
   exportRunJson,
@@ -31,6 +32,7 @@ import { ReframedPromptPanel } from "./components/ReframedPromptPanel";
 import { RunReviewPanel } from "./components/RunReviewPanel";
 import { SensitivitySelector } from "./components/SensitivitySelector";
 import type {
+  AgentActivityEvent, LocalBackend, LocalModelsState, LocalModelTestResult,
   ArtifactRecord,
   AuthStatusResponse,
   ChatMode,
@@ -97,7 +99,7 @@ const ROOM_BEHAVIORS: { value: ChatMode; roomLabel: string; hint: string }[] = [
   {
     value: "ask_individually",
     roomLabel: "Models answer separately",
-    hint: "Each selected model replies on its own. Use “Ask models to confer” for a room consensus.",
+    hint: "Each selected model replies on its own. Use “Build combined recommendation” for a room consensus.",
   },
   {
     value: "debate_options",
@@ -106,12 +108,12 @@ const ROOM_BEHAVIORS: { value: ChatMode; roomLabel: string; hint: string }[] = [
   },
   {
     value: "confer_and_recommend",
-    roomLabel: "Models confer and recommend",
+    roomLabel: "Build a combined recommendation",
     hint: "After replies, a joint recommendation is built automatically from the models in the room.",
   },
   {
     value: "solve_together",
-    roomLabel: "Models solve toward a next step",
+    roomLabel: "Build a proposed next step",
     hint: "Like confer: joint recommendation focuses on a coordinated plan forward.",
   },
 ];
@@ -250,8 +252,8 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [providers, setProviders] = useState<ProviderCapability[]>([]);
-  const [selectedProviderIds, setSelectedProviderIds] = useState<string[]>([...DEFAULT_ROOM_PROVIDER_IDS]);
-  const [agentPresetKey, setAgentPresetKey] = useState<string>("balanced");
+  const [selectedProviderIds, setSelectedProviderIds] = useState<string[]>([]);
+  const [agentPresetKey, setAgentPresetKey] = useState<string>("custom");
   const [providerRoles, setProviderRoles] = useState<Record<string, ProviderRole>>({});
   const [providerRuns, setProviderRuns] = useState<ProviderRunRecord[]>([]);
   const [conversationThread, setConversationThread] = useState<ConversationTurnBundle[] | null>(null);
@@ -261,6 +263,18 @@ export default function App() {
   const [externalProviderConfirm, setExternalProviderConfirm] = useState(false);
   const [pendingAgentSend, setPendingAgentSend] = useState(false);
   const [agentRoomOpen, setAgentRoomOpen] = useState(false);
+  const [navOpen, setNavOpen] = useState(() => window.innerWidth >= 920);
+  const [activityOpen, setActivityOpen] = useState(() => window.innerWidth >= 1120);
+  const [activity, setActivity] = useState<AgentActivityEvent[]>([]);
+  const [activityError, setActivityError] = useState(false);
+  const [localState, setLocalState] = useState<LocalModelsState | null>(null);
+  const [localBackend, setLocalBackend] = useState<LocalBackend>("ollama");
+  const [localUrl, setLocalUrl] = useState("http://127.0.0.1:11434");
+  const [localBusy, setLocalBusy] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [localTest, setLocalTest] = useState<LocalModelTestResult | null>(null);
+  const [localTestId, setLocalTestId] = useState("");
+  const explicitSelection = useRef(false);
   const [providerReadiness, setProviderReadiness] = useState<ProvidersReadinessResponse | null>(null);
   const [providerReadinessLoading, setProviderReadinessLoading] = useState(false);
   const [realSmokeConfirm, setRealSmokeConfirm] = useState(false);
@@ -340,13 +354,13 @@ export default function App() {
     setImplementationTask(null);
     setCompression(null);
     setRawAsk("");
-    setAgentPresetKey("balanced");
-    setSelectedProviderIds([...DEFAULT_ROOM_PROVIDER_IDS]);
-    setProviderRoles({});
+    // Keep room configuration across new conversations.
+    setActivity([]);
     setConversationThread(null);
   };
 
   const applyAgentPreset = (key: string) => {
+    explicitSelection.current = true;
     setAgentPresetKey(key);
     if (key === "custom") {
       return;
@@ -411,6 +425,7 @@ export default function App() {
     if (cap && !cap.enabled) {
       return;
     }
+    explicitSelection.current = true;
     setAgentPresetKey("custom");
     setSelectedProviderIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
@@ -429,18 +444,20 @@ export default function App() {
       ]),
     ) as Record<string, ProviderRole>;
 
-  const runFanoutAndMaybeConfer = async (runId: string, pol: ProviderPolicyResponse | null) => {
+  const runFanoutAndMaybeConfer = async (runId: string, pol: ProviderPolicyResponse | null, confirmed = false) => {
+    if (!pol) throw new Error("Could not verify provider policy. No message was sent.");
     const needsExternalConfirm =
       Boolean(pol?.requires_any_confirmation) &&
       selectedProviderIds.some(
         (id) => providers.find((p) => p.provider_id === id)?.requires_external_network,
       );
-    if (needsExternalConfirm && !externalProviderConfirm) {
-      setError("Confirm external models in Agent room, then tap Continue.");
+    if (needsExternalConfirm && !confirmed) {
+      setError("Confirm external models in Settings, close Settings, then tap Continue.");
       setPendingAgentSend(true);
+      setAgentRoomOpen(true);
       return false;
     }
-    const confirmedExternalSend = externalProviderConfirm;
+    const confirmedExternalSend = confirmed;
     setExternalProviderConfirm(false);
     await fanoutRun(runId, selectedProviderIds, buildRoles(), {
       external_provider_confirmation: confirmedExternalSend,
@@ -463,7 +480,7 @@ export default function App() {
         setError(
           synErr instanceof Error
             ? synErr.message
-            : "Joint recommendation could not be created. Try “Ask models to confer”.",
+            : "Joint recommendation could not be created. Try “Build combined recommendation”.",
         );
       }
     } else {
@@ -503,7 +520,7 @@ export default function App() {
       } catch {
         pol = null;
       }
-      await runFanoutAndMaybeConfer(currentRunId, pol);
+      await runFanoutAndMaybeConfer(currentRunId, pol, externalProviderConfirm);
       await refreshRuns();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unknown error");
@@ -519,7 +536,8 @@ export default function App() {
       return;
     }
     if (selectedProviderIds.length === 0) {
-      setError("Choose models in Agent room.");
+      setError("Choose models in Settings or start the mock demo.");
+      setAgentRoomOpen(true);
       return;
     }
     setLoading(true);
@@ -641,28 +659,96 @@ export default function App() {
     })();
   }, []);
 
+  const applyLocalState = (data: LocalModelsState, initialize = false) => {
+    setLocalState(data);
+    setLocalBackend(data.backend);
+    setLocalUrl(data.base_url);
+    setLocalTestId((prev) => data.models.some(m => m.provider_id === prev) ? prev : data.models[0]?.provider_id ?? "");
+    if (initialize && !explicitSelection.current && data.connected && data.models.length) {
+      setSelectedProviderIds(data.models.slice(0, 3).map(m => m.provider_id));
+      setAgentPresetKey("custom");
+    }
+  };
+
+  const refreshLocal = async (save = false) => {
+    setLocalBusy(true);
+    setLocalError(null);
+    setLocalTest(null);
+    try {
+      if (save) await saveLocalSettings({backend: localBackend, base_url: localUrl});
+      const data = await discoverLocalModels();
+      applyLocalState(data, !explicitSelection.current);
+      const caps = await listProviders();
+      setProviders(caps);
+      // Remove providers that are no longer registered, never replace a user's explicit selection.
+      setSelectedProviderIds(prev => prev.filter(id => caps.some(c => c.provider_id === id)));
+      setLocalError(data.error);
+    } catch (e) {
+      setLocalError(e instanceof Error ? e.message : "Local discovery failed.");
+    } finally { setLocalBusy(false); }
+  };
+
+  const runLocalTest = async () => {
+    if (!localTestId) return;
+    setLocalBusy(true);
+    setLocalError(null);
+    setLocalTest(null);
+    try { setLocalTest(await testLocalModel(localTestId)); }
+    catch (e) { setLocalError(e instanceof Error ? e.message : "Connection test failed."); }
+    finally { setLocalBusy(false); }
+  };
+
   useEffect(() => {
-    if (!authStatus) {
-      return;
-    }
+    if (!authStatus) return;
     if (authStatus.auth_enabled && !authStatus.authenticated) {
-      setProviders([]);
-      return;
+      setProviders([]); setLocalState(null); return;
     }
+    let cancelled = false;
     void (async () => {
+      setLocalBusy(true);
       try {
-        const list = await listProviders();
-        setProviders(list);
-        await refreshRuns();
+        const settings = await getLocalModels();
+        if (cancelled) return;
+        applyLocalState(settings);
+        const data = await discoverLocalModels();
+        if (cancelled) return;
+        applyLocalState(data, true);
+        setLocalError(data.error);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load providers");
+        if (!cancelled) setLocalError(err instanceof Error ? err.message : "Local discovery unavailable.");
+      } finally {
+        if (!cancelled) {
+          setLocalBusy(false);
+          try { setProviders(await listProviders()); await refreshRuns(); }
+          catch (err) { setError(err instanceof Error ? err.message : "Failed to load providers"); }
+        }
       }
     })();
+    return () => { cancelled = true; };
   }, [authStatus]);
 
   useEffect(() => {
+    setActivity([]); setActivityError(false);
+    if (!currentRunId) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    async function poll() {
+      try {
+        const data = await getRunActivity(currentRunId!);
+        if (!cancelled) { setActivity(data.events); setActivityError(false); }
+      } catch {
+        if (!cancelled) setActivityError(true);
+      } finally {
+        if (!cancelled && loading) timer = setTimeout(poll, 700);
+      }
+    }
+    void poll();
+    return () => { cancelled = true; if (timer) clearTimeout(timer); };
+  }, [currentRunId, loading]);
+
+  useEffect(() => {
     setExternalProviderConfirm(false);
-  }, [selectedProviderIds]);
+  }, [selectedProviderIds, currentRunId]);
 
   useEffect(() => {
     if (!currentRunId || selectedProviderIds.length === 0) {
@@ -829,18 +915,14 @@ export default function App() {
         : [];
 
   const selectedAgentCount = selectedProviderIds.length;
-  const presetLabel =
-    agentPresetKey === "custom"
-      ? `${selectedAgentCount} models`
-      : AGENT_PRESETS.find((p) => p.key === agentPresetKey)?.label ?? "Custom";
   const behaviorLabel = ROOM_BEHAVIORS.find((r) => r.value === chatMode)?.roomLabel ?? "";
-  const roomSummary = `${presetLabel} · ${behaviorLabel} · ${sensitivity}`;
+  const roomSummary = `${selectedProviderIds.length ? selectedProviderIds.map(providerDisplayName).join(", ") : "No models selected"} · ${behaviorLabel} · ${sensitivity}`;
 
   const agentRoomPanel = (
     <div className="ec-agent-room-inner">
       <div className="ec-agent-room-header">
         <h2 id="agent-room-title" className="ec-agent-room-title">
-          Agent room
+          Settings
         </h2>
         <button
           type="button"
@@ -852,10 +934,24 @@ export default function App() {
         </button>
       </div>
       <p className="ec-agent-room-intro">
-        Choose which models are in the room (local mocks or enabled cloud providers). External providers follow sensitivity
-        rules below.
+        Choose local models and configure this chat. Hosted providers are optional and follow the privacy settings.
       </p>
 
+      <section className="ec-local-setup">
+        <div className="ec-settings-title"><h3>Local models</h3><span className={localState?.connected ? "ec-online" : "ec-muted"}>{localBusy ? "Checking…" : localState?.connected ? "Connected" : "Not connected"}</span></div>
+        <p className="ec-help">Use a trusted local-only runtime on the backend computer; never point it at a cloud proxy. No hosted connection is required.</p>
+        <label className="ec-input-wrap"><span className="ec-label">Runtime</span>
+          <select className="ec-select" value={localBackend} disabled={localBusy || loading} onChange={e => { const value = e.target.value as LocalBackend; setLocalBackend(value); setLocalUrl(value === "ollama" ? "http://127.0.0.1:11434" : "http://127.0.0.1:1234"); }}>
+            <option value="ollama">Ollama</option><option value="openai-compatible">OpenAI-compatible local server</option>
+          </select>
+        </label>
+        <label className="ec-input-wrap"><span className="ec-label">Local endpoint</span><input className="ec-input" value={localUrl} onChange={e => setLocalUrl(e.target.value)} disabled={localBusy || loading}/></label>
+        <div className="ec-actions"><button className="ec-btn ec-btn-primary" type="button" onClick={() => void refreshLocal(true)} disabled={localBusy || loading}>Save &amp; discover</button><button className="ec-btn ec-btn-secondary" type="button" onClick={() => void refreshLocal()} disabled={localBusy || loading}>Refresh models</button></div>
+        {localError ? <p className="ec-help" role="status">{localError}</p> : null}
+        {localState?.models.length ? <><label className="ec-input-wrap"><span className="ec-label">Test a discovered model</span><select className="ec-select" value={localTestId} disabled={localBusy || loading} onChange={e => setLocalTestId(e.target.value)}>{localState.models.map(m => <option key={m.provider_id} value={m.provider_id}>{m.display_name}</option>)}</select></label><button type="button" className="ec-btn ec-btn-secondary" onClick={() => void runLocalTest()} disabled={localBusy || !localTestId || loading}>Test connection</button></> : <p className="ec-help">No models discovered yet. Install or start your model runtime, then refresh.</p>}
+        {localTest ? <p className="ec-help" role="status">{localTest.status === "success" ? "Test succeeded" : "Test failed"}{localTest.latency_ms != null ? ` · ${localTest.latency_ms} ms` : ""}{localTest.error ? `: ${localTest.error}` : ""}</p> : null}
+        <button className="ec-btn ec-btn-ghost" type="button" onClick={() => applyAgentPreset("balanced")} disabled={loading || localBusy}>Use mock demo instead</button>
+      </section>
       <label className="ec-input-wrap">
         <span className="ec-label">Room behavior</span>
         <select
@@ -930,7 +1026,7 @@ export default function App() {
         Models in this room
       </div>
       <div className="ec-provider-list-room">
-        {providers.map((p) => {
+        {[...providers].sort((a,b) => Number(b.provider_type === "local_private") - Number(a.provider_type === "local_private")).map((p) => {
           const selected = selectedProviderIds.includes(p.provider_id);
           return (
             <div
@@ -940,11 +1036,11 @@ export default function App() {
               <label className="ec-provider-row-label">
                 <input
                   type="checkbox"
-                  disabled={!p.enabled || loading}
+                  disabled={!p.enabled || loading || localBusy}
                   checked={selected}
                   onChange={() => toggleProvider(p.provider_id)}
                 />
-                <span className="ec-provider-row-name">{p.display_name}</span>
+                <span className="ec-provider-row-name">{p.display_name}</span><span className="ec-provider-type">{p.provider_type === "mock" ? "Demo" : p.requires_external_network ? "Hosted" : "Local"}</span>
               </label>
               {!p.enabled && p.disabled_reason ? (
                 <p className="ec-provider-row-note">{p.disabled_reason}</p>
@@ -966,7 +1062,7 @@ export default function App() {
                         [p.provider_id]: e.target.value as ProviderRole,
                       }))
                     }
-                    disabled={loading || !p.enabled}
+                    disabled={loading || !p.enabled || localBusy}
                   >
                     {PROVIDER_ROLES.map((role) => (
                       <option key={role} value={role}>
@@ -981,11 +1077,10 @@ export default function App() {
         })}
       </div>
 
-      <div className="ec-real-providers-panel">
-        <h3 className="ec-real-providers-title">Real providers</h3>
+      <details className="ec-real-providers-panel">
+        <summary className="ec-real-providers-title">Optional hosted providers</summary>
         <p className="ec-help">
-          Live OpenAI and Anthropic calls are opt-in. Chat defaults to local mocks; this does not change your room
-          selection.
+          Live OpenAI and Anthropic calls are opt-in. This does not change your room selection.
         </p>
         {providerReadinessLoading ? <p className="ec-muted">Loading readiness…</p> : null}
         {!providerReadinessLoading && providerReadiness ? (
@@ -1098,9 +1193,9 @@ export default function App() {
           </>
         ) : null}
         {!providerReadinessLoading && !providerReadiness ? (
-          <p className="ec-muted">Could not load readiness. Check the API and tap Refresh status.</p>
+          <p className="ec-muted">Could not load readiness. Check the API and reopen settings.</p>
         ) : null}
-      </div>
+      </details>
     </div>
   );
 
@@ -1228,10 +1323,10 @@ export default function App() {
   }
 
   return (
-    <div className="ec-shell">
-      <aside className="ec-sidebar" aria-label="Navigation">
-        <div className="ec-sidebar-brand">Multi-Agent Chat</div>
-        <button type="button" className="ec-btn ec-btn-primary ec-btn-sidebar-primary" onClick={onNewChat}>
+    <div className="ec-shell ec-chat-shell">
+      {navOpen && <aside className="ec-sidebar ec-chat-nav" aria-label="Navigation">
+        <div className="ec-sidebar-brand">Chats <button className="ec-icon-btn" type="button" onClick={() => setNavOpen(false)} aria-label="Hide chat menu">×</button></div>
+        <button type="button" className="ec-btn ec-btn-primary ec-btn-sidebar-primary" onClick={onNewChat} disabled={loading}>
           New chat
         </button>
         <button
@@ -1247,12 +1342,12 @@ export default function App() {
           {runs.length === 0 ? (
             <p className="ec-sidebar-empty">No chats yet</p>
           ) : (
-            runs.map((run) => (
+            runs.filter((run, i, all) => all.findIndex(r => (r.conversation_id ?? r.id) === (run.conversation_id ?? run.id)) === i).map((run) => (
               <button
                 type="button"
                 key={run.id}
                 className={`ec-sidebar-chat-item ${sidebarRunIsActive(run) ? "is-active" : ""}`}
-                onClick={() => void selectRun(run)}
+                disabled={loading} onClick={() => { if (window.innerWidth < 920) setNavOpen(false); void selectRun(run); }}
               >
                 <span className="ec-sidebar-chat-preview">{runPreview(run)}</span>
                 {fmtDate(run.created_at) ? (
@@ -1284,8 +1379,15 @@ export default function App() {
             {apiBaseShort()} · private use
           </p>
         </div>
-      </aside>
-
+      </aside>}
+      <div className="ec-workspace">
+      <header className="ec-topbar">
+        <button className="ec-icon-btn" type="button" aria-expanded={navOpen} onClick={() => setNavOpen(v => !v)} aria-label="Toggle chat menu">☰</button>
+        <div className="ec-topbar-title"><strong>Multi-Agent Chat</strong><span>{localState?.connected ? "Local runtime connected" : "Local-first workspace"}</span></div>
+        <button className="ec-btn ec-btn-ghost ec-top-control" type="button" onClick={() => setAgentRoomOpen(true)}>Settings</button>
+        <button className="ec-btn ec-btn-ghost ec-top-control" type="button" aria-expanded={activityOpen} onClick={() => setActivityOpen(v => !v)}>Activity</button>
+      </header>
+      <div className="ec-chat-grid">
       <div className="ec-main">
         <div className="ec-main-inner">
           <div className="ec-conversation-scroll">
@@ -1293,9 +1395,9 @@ export default function App() {
               <div className="ec-empty-state">
                 <h2 className="ec-empty-title">What should the models help with?</h2>
                 <p className="ec-empty-sub">
-                  Ask once and get answers from ChatGPT-class, Claude-class, and other models in one room—then confer if
-                  you want a joint recommendation.
+                  Ask your selected local models a question. Compare their replies or generate a combined recommendation.
                 </p>
+                {selectedProviderIds.length === 0 && <div className="ec-start-actions"><button type="button" className="ec-btn ec-btn-primary" onClick={() => setAgentRoomOpen(true)}>Connect local models</button><button type="button" className="ec-btn ec-btn-ghost" onClick={() => applyAgentPreset("balanced")}>Try mock demo</button></div>}
                 <div className="ec-empty-chips">
                   {EXAMPLE_CHIPS.map((ex) => (
                     <button
@@ -1331,7 +1433,7 @@ export default function App() {
                         ) : null
                       ) : (
                         prs.map((pr) => {
-                          const name = providerDisplayName(pr.provider_id);
+                          const name = pr.model && pr.provider_id.startsWith("local_") ? pr.model : providerDisplayName(pr.provider_id);
                           const isErr = pr.status === "error" || (pr.error && !pr.output);
                           return (
                             <article key={pr.id} className={`ec-participant ${isErr ? "is-error" : ""}`}>
@@ -1382,7 +1484,7 @@ export default function App() {
                       )}
                       {isLastTurn ? (
                         <section className="ec-joint-simple">
-                          <div className="ec-joint-role">Joint recommendation (room consensus)</div>
+                          <div className="ec-joint-role">Combined recommendation</div>
                           {synthesis ? (
                             <>
                               <div className="ec-joint-main">{synthesis.best_answer}</div>
@@ -1437,7 +1539,7 @@ export default function App() {
                               !prs.some((r) => (r.status === "success" || r.status === "ok") && r.output)
                             }
                           >
-                            Ask models to confer
+                            Build combined recommendation
                           </button>
                         </section>
                       ) : null}
@@ -1470,7 +1572,7 @@ export default function App() {
                   onClick={() => setAgentRoomOpen(true)}
                   aria-expanded={agentRoomOpen}
                 >
-                  Agent room
+                  Models &amp; settings
                 </button>
                 {pendingAgentSend ? (
                   <button
@@ -1495,6 +1597,19 @@ export default function App() {
           </div>
         </div>
       </div>
+      {activityOpen && <aside className="ec-activity-panel" aria-label="Agent activity">
+        <div className="ec-activity-header"><div><h2>Agent activity</h2><p className="ec-help">Recorded runtime events</p></div><button className="ec-icon-btn" type="button" onClick={() => setActivityOpen(false)} aria-label="Close activity panel">×</button></div>
+        {activityError ? <p className="ec-help" role="status">Activity could not be loaded.</p> : null}
+        {!activity.length && !activityError && <p className="ec-help">Send a message to see actual model task events here. Earlier runs may have no activity record.</p>}
+        <ol className="ec-activity-list" aria-live="polite">
+          {activity.map(event => <li key={event.id} className={`ec-event ec-event-${event.stage}`}>
+            <div className="ec-event-main"><strong>{event.model || (event.provider_id ? providerDisplayName(event.provider_id) : "Room")}</strong><span>{event.stage.replace(/_/g, " ")}</span></div>
+            <p>{fmtDate(event.created_at)}{event.latency_ms != null ? ` · ${event.latency_ms} ms` : ""}</p>
+            {event.detail ? <p>{event.detail}</p> : null}
+          </li>)}
+        </ol>
+      </aside>}
+      </div></div>
 
       {agentRoomOpen ? (
         <>

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 from fastapi import HTTPException
 
 from app.models import FanoutRequest, FanoutResponse, ProviderRole
 from app.providers.registry import get_provider, resolve_provider_id
 from app.services.provider_policy import effective_sensitivity, evaluate_single_provider_policy
 from app.services.provider_run_store import save_provider_run
+from app.services.activity_store import record_activity
 from app.services.conversation_context import build_fanout_user_prompt
 from app.services.run_store import get_run
 
@@ -57,7 +59,9 @@ async def execute_fanout(run_id: str, payload: FanoutRequest) -> FanoutResponse:
     prompt = build_fanout_user_prompt(run_id, (run.raw_ask or "").strip())
     role_map = payload.provider_roles or {}
     records = []
+    prepared = []
 
+    # Validate the whole selection before any model receives a message.
     for provider_id in payload.selected_providers:
         canonical_id = resolve_provider_id(provider_id)
         try:
@@ -72,6 +76,7 @@ async def execute_fanout(run_id: str, payload: FanoutRequest) -> FanoutResponse:
             or role_map.get(canonical_id)
             or _DEFAULT_ROLES.get(provider_id)
             or _DEFAULT_ROLES.get(canonical_id)
+            or ("researcher" if canonical_id.startswith("local_") else None)
         )
         if role is None:
             raise HTTPException(
@@ -79,10 +84,20 @@ async def execute_fanout(run_id: str, payload: FanoutRequest) -> FanoutResponse:
                 detail=f"No default ProviderRole for {provider_id!r}; supply provider_roles in the request body.",
             )
 
+        prepared.append((canonical_id, adapter, role))
+
+    for canonical_id, adapter, _ in prepared:
+        record_activity(run_id, "queued", canonical_id, getattr(adapter, "model", None),
+                        detail="Awaiting model turn")
+
+    # Keep inference sequential to avoid loading several local models into VRAM at once.
+    for canonical_id, adapter, role in prepared:
         cap = adapter.capabilities
+        model = getattr(adapter, "model", None)
         policy = evaluate_single_provider_policy(run, cap, sensitivity)
 
         if not cap.enabled:
+            record_activity(run_id, "blocked", canonical_id, model, detail="Model unavailable")
             pr = save_provider_run(
                 run_id=run_id,
                 provider_id=canonical_id,
@@ -98,6 +113,7 @@ async def execute_fanout(run_id: str, payload: FanoutRequest) -> FanoutResponse:
             continue
 
         if cap.requires_external_network and policy.requires_confirmation and not payload.external_provider_confirmation:
+            record_activity(run_id, "blocked", canonical_id, model, detail="External confirmation required")
             pr = save_provider_run(
                 run_id=run_id,
                 provider_id=canonical_id,
@@ -115,9 +131,14 @@ async def execute_fanout(run_id: str, payload: FanoutRequest) -> FanoutResponse:
             records.append(pr)
             continue
 
+        record_activity(run_id, "running", canonical_id, model, detail="Requesting model response")
         try:
             result = await adapter.send_prompt(prompt, role)
+        except asyncio.CancelledError:
+            record_activity(run_id, "failed", canonical_id, model, detail="Request cancelled")
+            raise
         except Exception as exc:  # noqa: BLE001
+            record_activity(run_id, "failed", canonical_id, model, detail="Adapter call failed")
             pr = save_provider_run(
                 run_id=run_id,
                 provider_id=canonical_id,
@@ -134,10 +155,10 @@ async def execute_fanout(run_id: str, payload: FanoutRequest) -> FanoutResponse:
 
         status = "error" if result.error else "success"
         err_msg = _normalize_adapter_error(result.error) if result.error else None
-        is_mock = cap.provider_type == "mock"
+        is_local = not cap.requires_external_network
         est: float | None
         if status == "success":
-            est = 0.0 if is_mock else None
+            est = 0.0 if is_local else None
         else:
             est = None
 
@@ -153,5 +174,9 @@ async def execute_fanout(run_id: str, payload: FanoutRequest) -> FanoutResponse:
             estimated_cost_usd=est,
         )
         records.append(pr)
+        record_activity(run_id, "succeeded" if status == "success" else "failed",
+                        canonical_id, model, latency_ms=result.latency_ms,
+                        detail="Final response saved" if status == "success" else "Model did not return a response")
 
+    record_activity(run_id, "fanout_complete", detail="All selected model calls resolved")
     return FanoutResponse(run_id=run_id, provider_runs=records)

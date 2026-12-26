@@ -44,6 +44,8 @@ from app.models import (
 )
 from app.db import initialize_database
 from app.providers.registry import list_provider_capabilities
+from app.providers.local_provider import (LocalSettingsRequest, LocalState, LocalTestRequest, LocalTestResult, get_local_state, save_local_settings, discover_local_models, test_local_model)
+from app.services.activity_store import AgentActivityResponse, get_activity
 from app.services.compression_service import compress_run
 from app.services.fanout_service import execute_fanout
 from app.services.implementation_handoff import build_implementation_task
@@ -198,6 +200,29 @@ def auth_logout(response: Response) -> dict[str, str]:
     return {"status": "ok"}
 
 
+@app.get("/local-models", response_model=LocalState)
+def local_model_state() -> LocalState:
+    return get_local_state()
+
+
+@app.put("/local-models/settings", response_model=LocalState)
+def local_model_settings(payload: LocalSettingsRequest) -> LocalState:
+    try:
+        return save_local_settings(payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
+
+@app.post("/local-models/discover", response_model=LocalState)
+async def local_model_discover() -> LocalState:
+    return await discover_local_models()
+
+
+@app.post("/local-models/test", response_model=LocalTestResult)
+async def local_model_test(payload: LocalTestRequest) -> LocalTestResult:
+    return await test_local_model(payload.provider_id)
+
+
 @app.get("/providers", response_model=list[ProviderCapability])
 def providers_list() -> list[ProviderCapability]:
     return list_provider_capabilities()
@@ -304,6 +329,11 @@ def runs_provider_policy(run_id: str, payload: ProviderPolicyRequest) -> Provide
 @app.post("/runs/{run_id}/fanout", response_model=FanoutResponse)
 async def runs_fanout(run_id: str, payload: FanoutRequest) -> FanoutResponse:
     return await execute_fanout(run_id, payload)
+
+
+@app.get("/runs/{run_id}/activity", response_model=AgentActivityResponse)
+def run_activity(run_id: str) -> AgentActivityResponse:
+    return get_activity(run_id)
 
 
 @app.get("/runs/{run_id}/provider-runs", response_model=list[ProviderRunRecord])
