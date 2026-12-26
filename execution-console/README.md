@@ -1,10 +1,10 @@
 # Execution Console
 
-**Product framing:** the **primary** frontend is **Multi-Agent Chat** (message → multi-provider replies → optional **joint recommendation**). Compression, implementation-task generation, run completion/decision records, and exports remain available under **Advanced** in the UI; backend endpoints are unchanged. The UI is intentionally **calm and chat-forward** (warm neutrals, system font stack, centered transcript, soft composer card) without a heavy UI framework.
+**Product framing:** the **primary** frontend is **Multi-Agent Chat** (message → multi-provider replies → optional **joint recommendation**). Compression, implementation-task generation, run completion/decision records, and legacy template summaries remain available under **Workflow & export tools**. Conversation selection, export, and deletion are available in Chats. The UI is intentionally **calm and chat-forward** (warm neutrals, system font stack, centered transcript, soft composer card) without a heavy UI framework.
 
 ## Local-first workspace update
 
-The current branch adds local Ollama and local OpenAI-compatible adapters, a persistent model registry, model discovery and synthetic connection testing, a chat-focused workspace and a persisted non-reasoning activity timeline. Select trusted loopback runtimes only; use Ollama local-only mode. Hosted providers remain optional and disabled by default. The explicit mock demo is available without keys. No model downloads or fallback calls to paid providers occur. A configured local endpoint is on the backend machine (not the browser or phone). The chat now supports independent replies, explicit peer-review rounds, and model-mediated synthesis with separately identified deterministic fallback. See the [root quick start](../README.md).
+The current release includes local Ollama and local OpenAI-compatible adapters, a persistent model registry, model discovery and synthetic connection testing, a chat-focused workspace and a persisted non-reasoning activity timeline. Select trusted loopback runtimes only; use Ollama local-only mode. Hosted providers remain optional and disabled by default. The explicit mock demo is available without keys. No model downloads or fallback calls to paid providers occur. A configured local endpoint is on the backend machine (not the browser or phone). The chat now supports independent replies, event-driven multi-model discussion in ten-message batches, and model-mediated synthesis with separately identified deterministic fallback. See the [root quick start](../README.md).
 
 | Endpoint | Purpose |
 | --- | --- |
@@ -13,6 +13,9 @@ The current branch adds local Ollama and local OpenAI-compatible adapters, a per
 | POST /local-models/discover | Refresh eligible chat models; exclude known embeddings and check Ollama model capabilities |
 | POST /local-models/test | Synthetic one-model reply test |
 | GET /runs/{id}/activity | Recent actual agent lifecycle events |
+| POST /runs/{id}/orchestrate | Start independent, discussion, or consensus flow; discuss again or synthesize |
+| GET /runs/{id}/deliberation | Saved discussion messages and current batch progress |
+| POST /runs/{id}/cancel | Stop active work on a turn |
 | GET /conversations/{id}/export/markdown | Plain-text Markdown for all turns and visible model responses |
 | DELETE /conversations/{id} | Delete the conversation and its run-scoped data; returns 409 if a turn is active |
 
@@ -44,7 +47,7 @@ Metrics are operational evidence, not accuracy or agreement scores. Local infere
 - **Single-user auth gate (Slice 10):** optional login protection for private VPS/public-domain testing. Endpoints: `GET /auth/status`, `POST /auth/login`, `POST /auth/logout`. When enabled, all endpoints except `/health` and `/auth/*` require authentication.
 - **Slice 11 deployment readiness (no deploy):** adds VPS/Coolify deployment checklist, production env template, reverse-proxy assumptions, Docker/compose examples, SQLite backup guidance, and deployment risk audit docs.
 - **Slice 11 UI polish:** desktop/mobile frontend layout refreshed with clearer workflow steps, improved provider/run cards, stronger status/warning visuals, and consistent controls. No backend behavior, provider policy, or security model changes.
-- **Chat-first recenter:** main UX is **Multi-Agent Chat**; execution/decision/export tools are **Advanced** only (see root `README.md` and `docs/PRODUCT_SPEC.md`).
+- **Chat-first recenter:** main UX is **Multi-Agent Chat**; execution and decision utilities are under **Workflow & export tools** (see root `README.md` and `docs/PRODUCT_SPEC.md`).
 - **Conversational shell UI:** sidebar (new chat + history), centered conversation column, sticky bottom composer with agent presets and collapsible agent settings; **Advanced tools** collapsed separately.
 - **Conversation continuity:** while each message is still stored as a **run**, the main composer sends **`POST /runs/{id}/follow-up`** when a chat is active so agents receive bounded prior context on fanout. **`GET /runs/{id}/conversation-thread`** drives multi-turn display in the main column. **New chat** clears the active run and starts a new `conversation_id`. Internal reframe text is not injected into normal fanout prompts. **Default mocks** use that bounded context with **deterministic topic inference** (e.g. laptop thread + short follow-up) so replies stay on-topic; they are not web/search agents.
 - **Ops preflight endpoint:** `GET /ops/preflight` reports quick readiness checks for VPS trial (auth/cookie/CORS posture) without making external calls.

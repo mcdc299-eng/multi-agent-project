@@ -1,13 +1,13 @@
 # Multi-Agent Project — technical work sample
 
-A local-first chat application that sends one user message to selected provider adapters, shows their individual replies, and can create a combined recommendation. It also includes lightweight conversation history and advanced execution utilities.
+A local-first, model-agnostic group chat for comparing AI model responses, coordinating asynchronous model-to-model discussion, and synthesizing recommendations. It includes a persistent conversation history, a live activity panel and user-controlled model access.
 
 ## Architecture and stack
 
 - **Frontend:** React, TypeScript, Vite.
 - **Backend:** Python, FastAPI, Pydantic; SQLite persistence.
 - **Provider layer:** installed Ollama models or a trusted local OpenAI-compatible server; explicit deterministic mock demo; optional hosted OpenAI/Anthropic adapters disabled by default.
-- **Request flow:** browser → FastAPI run/policy endpoints → selected provider adapters → persisted replies → optional peer-review round or synthesis endpoint. Follow-up turns are linked to a parent run and include bounded prior context.
+- **Request flow:** browser → FastAPI run/policy endpoints → selected provider adapters → persisted replies → optional reactive discussion batch or model-mediated synthesis. Follow-up turns are linked to a parent run and include bounded prior context.
 
 ```mermaid
 flowchart LR
@@ -17,7 +17,7 @@ flowchart LR
     ROOM --> B["Selected agent B"]
     A --> SAVED["Saved replies"]
     B --> SAVED
-    SAVED --> REVIEW["Optional peer-review round"]
+    SAVED --> REVIEW["Reactive discussion: up to 10 messages"]
     REVIEW --> SAVED
     SAVED --> SYNTH["Optional synthesis"]
     SYNTH --> UI
@@ -71,6 +71,11 @@ For another trusted local runtime (e.g. an OpenAI-compatible llama.cpp or LM Stu
 
 Prerequisites: Python 3.12+ and Node.js 22+ (including npm). Clone this repository and run from its root:
 
+```sh
+git clone https://github.com/mcdc299-eng/multi-agent-project.git
+cd multi-agent-project
+```
+
 **Windows PowerShell**
 
 ```powershell
@@ -89,7 +94,7 @@ Open **http://127.0.0.1:5173** (or the URL logged by the launcher). To try it wi
 
 > Our fictional library has 100 repair credits and three small proposals: improve signage (30), add accessible workstations (50), and pilot a help desk (40). Compare trade-offs and recommend a plan.
 
-Review the individual responses, ask for synthesis, and switch to Discussion to examine the review workflow. Mock responses are deterministic, not genuine AI reasoning. For actual local deliberation, follow the Ollama setup above and choose installed models. Use **New chat** for an isolated conversation. Keep the launcher terminal open; Ctrl+C stops only the backend and frontend it started.
+Review the individual responses, ask for synthesis, and switch to Discussion to examine the reactive conversation workflow. Mock responses are deterministic, not genuine AI reasoning. For actual local deliberation, follow the Ollama setup above and choose installed models. Use **New chat** for an isolated conversation. Keep the launcher terminal open; Ctrl+C stops only the backend and frontend it started.
 
 The launcher keeps its own local SQLite history in `execution-console/backend/data/local-launch.db`, separate from the earlier development database. It intentionally disables authentication for loopback use only. Do not use it for confidential information, shared-machine access control or public hosting.
 
@@ -102,14 +107,17 @@ python -m pytest -q
 python scripts\verify_backend.py
 ```
 
-For the frontend production build, from `execution-console\frontend` run:
+For frontend tests and the production build, from `execution-console\frontend` run:
 
 ```powershell
 npm ci
+npm test
 npm run build
 ```
 
-GitHub Actions runs backend tests and the mock-only backend verifier, plus the frontend production build, on pushes and pull requests.
+GitHub Actions runs backend tests and the mock-only backend verifier, plus frontend tests and the production build, on pushes and pull requests.
+
+**Verified release evidence (December 26, 2026):** 128 backend tests, eight frontend tests, mock-only backend verification, and a production frontend build passed on [main commit `fed1e80`](https://github.com/mcdc299-eng/multi-agent-project/actions/runs/52026304806). Synthetic runtime fixtures test reactive discussion, cancellation, privacy, conversation export and deletion. Local-model use was also exercised on Windows by the project owner; this is not an independently replicated model-quality benchmark.
 
 ## Repository map
 
@@ -119,6 +127,10 @@ GitHub Actions runs backend tests and the mock-only backend verifier, plus the f
 - `foundation/` — evaluation notes for LibreChat and Open WebUI.
 
 See [execution-console/README.md](execution-console/README.md) for API examples and environment configuration, [docs/PRODUCT_SPEC.md](docs/PRODUCT_SPEC.md) for product scope, and [docs/WORK_SAMPLE_VALIDATION.md](docs/WORK_SAMPLE_VALIDATION.md) for the dated validation record.
+
+## Compatibility and development utilities
+
+The legacy template summary lives under Workflow & export tools; it is not used for model deliberation. Historical mock aliases, evaluation fixtures, and optional hosted adapters are retained for backward compatibility and reproducible tests. The primary demo does not need them or paid API credentials.
 
 ## Licensing decision pending
 
