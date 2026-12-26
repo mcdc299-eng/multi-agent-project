@@ -61,13 +61,13 @@ def create_follow_up_run(
     run_type: RunType | None,
     sensitivity: Sensitivity | None,
 ) -> RunRecord:
-    parent = get_run(parent_id)
     now = _now_iso()
     run_id = str(uuid4())
-    conv_id = parent.conversation_id or parent.id
-    rt: RunType = run_type or parent.run_type
-    sens: Sensitivity = sensitivity or parent.sensitivity
     with get_connection() as conn:
+        parent = lock_existing_run(conn, parent_id)
+        conv_id = parent.conversation_id or parent.id
+        rt: RunType = run_type or parent.run_type
+        sens: Sensitivity = sensitivity or parent.sensitivity
         if parent.conversation_id is None:
             conn.execute(
                 "UPDATE runs SET conversation_id = ?, updated_at = ? WHERE id = ?",
@@ -121,6 +121,15 @@ def get_conversation_thread(run_id: str) -> ConversationThreadResponse:
         ConversationTurnBundle(run=r, provider_runs=list_provider_runs(r.id)) for r in turns
     ]
     return ConversationThreadResponse(turns=bundles)
+
+
+def lock_existing_run(conn, run_id: str) -> RunRecord:
+    """Begin a write transaction and validate the parent before dependent writes."""
+    conn.execute("BEGIN IMMEDIATE")
+    row = conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Run not found")
+    return _row_to_run(row)
 
 
 def get_run(run_id: str) -> RunRecord:
@@ -177,8 +186,8 @@ def update_run_compression(run_id: str, payload: CompressRunResponse) -> None:
 def save_implementation_task(
     run_id: str, target: ImplementationTarget, implementation_prompt: str
 ) -> None:
-    get_run(run_id)
     with get_connection() as conn:
+        lock_existing_run(conn, run_id)
         conn.execute(
             """
             INSERT INTO implementation_tasks (id, run_id, target, implementation_prompt, created_at)
@@ -215,10 +224,10 @@ def implementation_tasks_exist(run_id: str) -> bool:
 def create_artifact(
     run_id: str, artifact_type: ArtifactType, title: str, content_markdown: str
 ) -> ArtifactRecord:
-    get_run(run_id)
     artifact_id = str(uuid4())
     created_at = _now_iso()
     with get_connection() as conn:
+        lock_existing_run(conn, run_id)
         conn.execute(
             """
             INSERT INTO artifacts (id, run_id, artifact_type, title, content_markdown, created_at)

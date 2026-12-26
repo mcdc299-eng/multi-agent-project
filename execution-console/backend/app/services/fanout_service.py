@@ -53,10 +53,11 @@ def _normalize_adapter_error(message: str | None) -> str:
     return _format_run_error("provider_error", m)
 
 
-async def execute_fanout(run_id: str, payload: FanoutRequest, control: RunControl | None = None) -> FanoutResponse:
+async def execute_fanout(run_id: str, payload: FanoutRequest, control: RunControl | None = None,
+                         *, semaphore: asyncio.Semaphore | None = None, on_result=None) -> FanoutResponse:
     if control is None:
         async with execution_scope(run_id) as owned:
-            return await execute_fanout(run_id, payload, owned)
+            return await execute_fanout(run_id, payload, owned, semaphore=semaphore, on_result=on_result)
     run = get_run(run_id)
     sensitivity = effective_sensitivity(run)
     # Chat-first: bounded prior turns + current raw message. Reframes stay off the provider wire.
@@ -94,7 +95,7 @@ async def execute_fanout(run_id: str, payload: FanoutRequest, control: RunContro
         record_activity(run_id, "queued", canonical_id, getattr(adapter, "model", None),
                         detail="Ready to dispatch" if len(prepared) <= payload.concurrency else "Awaiting available request slot", phase="answer", round_index=0)
 
-    semaphore = asyncio.Semaphore(payload.concurrency)
+    semaphore = semaphore if semaphore is not None else asyncio.Semaphore(payload.concurrency)
 
     async def run_one(canonical_id, adapter, role):
         cap = adapter.capabilities
@@ -107,7 +108,9 @@ async def execute_fanout(run_id: str, payload: FanoutRequest, control: RunContro
             reason = _format_run_error("external_provider_blocked", f"confirmation required for sensitivity {sensitivity!r}")
         if reason:
             record_activity(run_id, "blocked", canonical_id, model, detail="Model unavailable or external confirmation required", phase="answer", round_index=0)
-            return save_provider_run(run_id, canonical_id, role, model, "error", None, reason, None, None)
+            pr = save_provider_run(run_id, canonical_id, role, model, "error", None, reason, None, None)
+            if on_result is not None: on_result(pr)
+            return pr
         status, result = await bounded_call(control, adapter, prompt, role, semaphore, payload.timeout_seconds)
         err_msg = None if status == "success" else (_normalize_adapter_error(result.error) if status == "error" else result.error)
         est = 0.0 if status == "success" and not cap.requires_external_network else None
@@ -122,6 +125,7 @@ async def execute_fanout(run_id: str, payload: FanoutRequest, control: RunContro
                             detail="Final response saved" if status == "success" else activity_result_detail(status, result, local=not cap.requires_external_network),
                             phase="answer", round_index=0, input_tokens=result.input_tokens,
                             output_tokens=result.output_tokens, estimated_cost_usd=est)
+        if on_result is not None: on_result(pr)
         return pr
 
     records = await asyncio.gather(*(run_one(*item) for item in prepared))

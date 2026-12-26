@@ -13,6 +13,8 @@ The current branch adds local Ollama and local OpenAI-compatible adapters, a per
 | POST /local-models/discover | Refresh eligible chat models; exclude known embeddings and check Ollama model capabilities |
 | POST /local-models/test | Synthetic one-model reply test |
 | GET /runs/{id}/activity | Recent actual agent lifecycle events |
+| GET /conversations/{id}/export/markdown | Plain-text Markdown for all turns and visible model responses |
+| DELETE /conversations/{id} | Delete the conversation and its run-scoped data; returns 409 if a turn is active |
 
 ## Local deployment and operational monitoring
 
@@ -23,7 +25,7 @@ Run `python scripts/launch_local.py` from this directory (or `python3` on Linux/
 - Live activity records show request lifecycle, not private chain-of-thought or hidden model reasoning.
 - `GET /ops/preflight` remains a separate non-inference deployment checklist. Public deployment is outside this local launcher’s scope.
 
-**Chat modes:** Independent = separate responses; Discussion = natural model-to-model conversation addressed by speaker names using a bounded shared transcript; each parallel round sees the completed earlier turns; Consensus = synthesis. The room controls allow another discussion round, synthesis of available replies, and stopping an active request. Synthesis can be requested in Independent and Discussion as well. All selected models (up to eight) are dispatched concurrently by default. Configure 1–8 concurrent requests, a 10–300 s timeout and a 1–5 round limit. Ollama or another runtime may still schedule requests according to available memory. Cancellation and timeouts can prevent subsequent application work; an external runtime may take time to stop an already-started inference.
+**Chat modes:** Independent = separate responses; Discussion = natural model-to-model conversation addressed by speaker names using a bounded shared transcript; each available model sees completed messages as they arrive and can respond immediately, without a global round barrier; Consensus = synthesis. The room controls allow another ten-message discussion batch, synthesis of available replies, and stopping an active request. Synthesis can be requested in Independent and Discussion as well. All selected models (up to eight) are dispatched concurrently by default. Configure 1–8 concurrent requests, a 10–300 s timeout and ten additional successful discussion messages per trigger (bounded attempts; failure or cancellation may end early). Ollama or another runtime may still schedule requests according to available memory. Cancellation and timeouts can prevent subsequent application work; an external runtime may take time to stop an already-started inference.
 
 Metrics are operational evidence, not accuracy or agreement scores. Local inference has no per-token API fee; electricity, hardware and runtime costs are not calculated as fees. Unreported token or cost values should not be interpreted as measured zero.
 

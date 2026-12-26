@@ -145,7 +145,7 @@ export interface OrchestrationRequest {
   synthesizer_provider_id: string | null;
   concurrency: number;
   timeout_seconds: number;
-  max_rounds: number;
+
   external_provider_confirmation: boolean;
 }
 export interface DeliberationMessage {
@@ -166,6 +166,10 @@ export interface DeliberationMessage {
 }
 export interface DeliberationState {
   round_count: number;
+  discussion_batch_start: number | null;
+  discussion_batch_limit: number;
+  discussion_batch_success_count: number;
+  discussion_batch_attempt_count: number;
   active: boolean;
   cancelled: boolean;
   messages: DeliberationMessage[];
@@ -328,7 +332,7 @@ export interface AgentActivityEvent {
   run_id: string;
   provider_id: string | null;
   model: string | null;
-  stage: "queued" | "running" | "succeeded" | "failed" | "blocked" | "fanout_complete" | "cancelled" | "timeout";
+  stage: "queued" | "running" | "succeeded" | "failed" | "blocked" | "fanout_complete" | "cancelled" | "timeout" | "discussion_started" | "discussion_complete";
   phase?: string | null;
   round_index?: number | null;
   input_tokens?: number | null;

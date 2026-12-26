@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState, useRef, type CSSProperties } from "react";
 import { fittedPanelWidths, readViewPreferences, saveViewPreferences } from "./viewPreferences";
+import { conversationKey, conversationRoots, retainExistingSelections, liveMessageEvents, completedTimeline, downloadConversationMarkdown } from "./chatOperations";
 import { PanelResizeHandle } from "./components/PanelResizeHandle";
 
 import {
-  discoverLocalModels, getLocalModels, saveLocalSettings, testLocalModel, getRunActivity,
+  discoverLocalModels, getLocalModels, saveLocalSettings, testLocalModel, getRunActivity, deleteConversation, exportConversationMarkdown,
   compressPersistedRun,
   createRun,
   exportRunJson,
@@ -100,8 +101,8 @@ const LEGACY_PROVIDER_DISPLAY: Record<string, string> = {
 
 const ROOM_BEHAVIORS: { value: ChatMode; roomLabel: string; hint: string }[] = [
   { value: "independent", roomLabel: "Independent", hint: "Each model answers independently. Discuss or synthesize afterward if useful." },
-  { value: "discussion", roomLabel: "Discussion", hint: "Independent replies, then one peer-review round. Add more rounds manually." },
-  { value: "consensus", roomLabel: "Consensus", hint: "Independent replies, one peer-review round, then a selected model synthesizes the results. Agreement is not guaranteed." },
+  { value: "discussion", roomLabel: "Discussion", hint: "Independent replies, then up to 10 additional discussion messages as peer answers arrive. Discuss again adds another 10 slots." },
+  { value: "consensus", roomLabel: "Consensus", hint: "Independent replies, up to 10 additional discussion messages, then a selected model synthesizes the results. Agreement is not guaranteed." },
 ];
 const DEFAULT_ROOM_PROVIDER_IDS = ["mock_chatgpt", "mock_claude", "mock_gemini"] as const;
 
@@ -204,7 +205,9 @@ export default function App() {
   const [turnSynthesizerId, setTurnSynthesizerId] = useState("");
   const [concurrency, setConcurrency] = useState(8);
   const [timeoutSeconds, setTimeoutSeconds] = useState(180);
-  const [maxRounds, setMaxRounds] = useState(3);
+  const [selectedChatIds, setSelectedChatIds] = useState<string[]>([]);
+  const [chatBulkStatus, setChatBulkStatus] = useState<string | null>(null);
+  const [chatBulkError, setChatBulkError] = useState<string | null>(null);
   const [deliberations, setDeliberations] = useState<Record<string, DeliberationState>>({});
   const [pendingAction, setPendingAction] = useState<{runId: string; request: OrchestrationRequest} | null>(null);
   const [roomRunning, setRoomRunning] = useState(false);
@@ -289,6 +292,7 @@ export default function App() {
   const refreshRuns = async () => {
     const runList = await listRuns();
     setRuns(runList);
+    setSelectedChatIds(prev => retainExistingSelections(prev, runList));
   };
 
   const loadProviderReadiness = useCallback(async () => {
@@ -379,6 +383,7 @@ export default function App() {
   };
 
   const selectRun = async (run: RunRecord) => {
+    setLoading(true);
     setExternalProviderConfirm(false);
     setPendingAgentSend(false);
     setAgentPresetKey("custom");
@@ -423,7 +428,7 @@ export default function App() {
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to load this chat");
       }
-    }
+    } finally { setLoading(false); }
   };
 
   const toggleProvider = (id: string) => {
@@ -452,7 +457,7 @@ export default function App() {
       action, mode: chatMode, selected_providers: ids,
       provider_roles: Object.fromEntries(ids.map(id => [id, providerRoles[id] ?? providerRuns.find(r => r.provider_id === id)?.provider_role ?? DEFAULT_FANOUT_ROLES[id] ?? "researcher"])),
       synthesizer_provider_id: synth, concurrency, timeout_seconds: Math.max(10, Math.min(300, Math.round(timeoutSeconds || 10))),
-      max_rounds: maxRounds, external_provider_confirmation: false,
+      external_provider_confirmation: false,
     };
   };
 
@@ -888,6 +893,9 @@ export default function App() {
       const status = await getAuthStatus();
       setAuthStatus(status);
       onNewChat();
+      setSelectedChatIds([]);
+      setChatBulkStatus(null);
+      setChatBulkError(null);
       setRuns([]);
       setPendingAgentSend(false);
     } catch (err) {
@@ -908,6 +916,61 @@ export default function App() {
     (!!activeConversationId &&
       (run.conversation_id === activeConversationId || run.id === activeConversationId));
 
+  const chatRoots = conversationRoots(runs);
+  const allChatsSelected = chatRoots.length > 0 && chatRoots.every(run => selectedChatIds.includes(conversationKey(run)));
+  const toggleChatSelection = (id: string) => setSelectedChatIds(prev => prev.includes(id) ? prev.filter(value => value !== id) : [...prev, id]);
+  const onDeleteSelectedChats = async () => {
+    if (loading || isRoomActive || !selectedChatIds.length) return;
+    const ids = [...selectedChatIds];
+    if (!window.confirm(`Permanently delete ${ids.length} selected chat${ids.length === 1 ? "" : "s"}, including every message and result? This cannot be undone.`)) return;
+    setLoading(true); setChatBulkStatus(null); setChatBulkError(null);
+    const deleted: string[] = [];
+    const failures: string[] = [];
+    for (const id of ids) {
+      try {
+        const result = await deleteConversation(id);
+        if (!result.deleted) throw new Error("Deletion was not confirmed.");
+        deleted.push(id);
+      } catch (err) {
+        const name = chatRoots.find(r => conversationKey(r) === id);
+        failures.push(`${name ? runPreview(name) : id}: ${err instanceof Error ? err.message : "Deletion failed"}`);
+      }
+    }
+    if (activeConversationId && deleted.includes(activeConversationId)) onNewChat();
+    // Remove only confirmed deletions, even if refreshing the list fails.
+    setRuns(prev => prev.filter(run => !deleted.includes(conversationKey(run))));
+    setSelectedChatIds(prev => prev.filter(id => !deleted.includes(id)));
+    try { await refreshRuns(); } catch { failures.push("Could not refresh the chat list. Confirmed deletions are still removed locally."); }
+    setChatBulkStatus(deleted.length ? `Deleted ${deleted.length} chat${deleted.length === 1 ? "" : "s"}.` : null);
+    if (failures.length) setChatBulkError(failures.join("\n"));
+    setLoading(false);
+  };
+
+  const onExportSelectedChats = async () => {
+    if (loading || isRoomActive || !selectedChatIds.length) return;
+    const ids = [...selectedChatIds];
+    setLoading(true); setChatBulkStatus(null); setChatBulkError(null);
+    const exported: string[] = [];
+    const failures: string[] = [];
+    try {
+      for (const id of ids) {
+        try { exported.push(await exportConversationMarkdown(id)); }
+        catch (err) {
+          const name = chatRoots.find(r => conversationKey(r) === id);
+          failures.push(`${name ? runPreview(name) : id}: ${err instanceof Error ? err.message : "Export failed"}`);
+        }
+      }
+      if (exported.length) {
+        downloadConversationMarkdown(exported);
+        setChatBulkStatus(`Downloaded ${exported.length} chat${exported.length === 1 ? "" : "s"} as Markdown.`);
+      }
+    } catch (err) { failures.push(err instanceof Error ? err.message : "Could not prepare download"); }
+    finally {
+      if (failures.length) setChatBulkError(failures.join("\n"));
+      setLoading(false);
+    }
+  };
+
   const displayTurns: ConversationTurnBundle[] =
     conversationThread && conversationThread.length > 0
       ? conversationThread
@@ -917,7 +980,7 @@ export default function App() {
 
   const turnParticipants = displayTurns.find(bundle => bundle.run.id === currentRunId)?.provider_runs ?? providerRuns;
   const currentParticipants = eligibleTurnParticipants(turnParticipants, providers);
-  const unavailableParticipants = new Set(turnParticipants.map(r => r.provider_id)).size - currentParticipants.length;
+  const excludedParticipants = isRoomActive ? [] : [...new Map(turnParticipants.filter(r => !currentParticipants.some(p => p.provider_id === r.provider_id)).map(r => [r.provider_id, r])).values()];
   const successfulParticipants = currentParticipants.length;
   const selectedAgentCount = selectedProviderIds.length;
   const behaviorLabel = ROOM_BEHAVIORS.find((r) => r.value === chatMode)?.roomLabel ?? "";
@@ -986,7 +1049,7 @@ export default function App() {
       <div className="ec-room-limits">
         <label className="ec-input-wrap"><span className="ec-label">Concurrent calls</span><select className="ec-select" value={concurrency} disabled={loading || isRoomActive || pendingAgentSend} onChange={e=>setConcurrency(Number(e.target.value))}>{[8,1,2,3,4,5,6,7].map(v=><option key={v} value={v}>{v === 8 ? "All selected (up to 8)" : v}</option>)}</select></label>
         <label className="ec-input-wrap"><span className="ec-label">Timeout per call (s)</span><input className="ec-select" type="number" min={10} max={300} value={timeoutSeconds || ""} disabled={loading || isRoomActive || pendingAgentSend} onChange={e=>setTimeoutSeconds(Number(e.target.value))} onBlur={()=>setTimeoutSeconds(v=>Math.max(10,Math.min(300,Math.round(v || 10))))}/></label>
-        <label className="ec-input-wrap"><span className="ec-label">Maximum peer rounds</span><select className="ec-select" value={maxRounds} disabled={loading || isRoomActive || pendingAgentSend} onChange={e=>setMaxRounds(Number(e.target.value))}>{[1,2,3,4,5].map(v=><option key={v}>{v}</option>)}</select></label>
+        <div className="ec-input-wrap"><span className="ec-label">Discussion limit</span><span className="ec-help">10 additional message slots per trigger</span></div>
       </div>
       <p className="ec-help">Discussion and synthesis on a completed turn use successful replies from that turn's available original participants. Choose its synthesis model in the Room & activity sidebar. By default all selected models receive requests together. The local runtime may still queue inference or run out of memory; lower this setting if needed.</p>
       <label className="ec-input-wrap">
@@ -1372,31 +1435,35 @@ export default function App() {
         <button
           type="button"
           className="ec-btn ec-btn-ghost ec-btn-sidebar-secondary"
-          onClick={() => void refreshRuns()}
+          onClick={() => void refreshRuns().catch(err => setChatBulkError(err instanceof Error ? err.message : "Failed to refresh chat history"))}
           disabled={loading || isRoomActive}
         >
           Refresh chat history
         </button>
         <p className="ec-sidebar-refresh-help">Reloads saved chats. Does not rerun models or erase messages.</p>
 
+        <div className="ec-chat-bulk">
+          <label className="ec-chat-select-all"><input type="checkbox" checked={allChatsSelected} disabled={loading || isRoomActive || !chatRoots.length} onChange={() => setSelectedChatIds(allChatsSelected ? [] : chatRoots.map(conversationKey))} /> Select all</label>
+          <span className="ec-help" role="status">{selectedChatIds.length} selected</span>
+          <div className="ec-chat-bulk-actions">
+            <button className="ec-btn ec-btn-secondary ec-btn-small" type="button" disabled={loading || isRoomActive || !selectedChatIds.length} onClick={() => void onExportSelectedChats()}>Export Markdown</button>
+            <button className="ec-btn ec-btn-secondary ec-btn-small ec-delete-chats" type="button" disabled={loading || isRoomActive || !selectedChatIds.length} onClick={() => void onDeleteSelectedChats()}>Delete selected</button>
+          </div>
+          {chatBulkStatus && <p className="ec-help" role="status">{chatBulkStatus}</p>}
+          {chatBulkError && <p className="ec-error-banner ec-bulk-error" role="alert">{chatBulkError}</p>}
+        </div>
         <nav className="ec-sidebar-chats" aria-label="Recent chats">
-          {runs.length === 0 ? (
-            <p className="ec-sidebar-empty">No chats yet</p>
-          ) : (
-            runs.filter((run, i, all) => all.findIndex(r => (r.conversation_id ?? r.id) === (run.conversation_id ?? run.id)) === i).map((run) => (
-              <button
-                type="button"
-                key={run.id}
-                className={`ec-sidebar-chat-item ${sidebarRunIsActive(run) ? "is-active" : ""}`}
-                disabled={loading || isRoomActive} onClick={() => { if (window.innerWidth < 920) setNavOpen(false); void selectRun(run); }}
-              >
-                <span className="ec-sidebar-chat-preview">{runPreview(run)}</span>
-                {fmtDate(run.created_at) ? (
-                  <span className="ec-sidebar-chat-time">{fmtDate(run.created_at)}</span>
-                ) : null}
-              </button>
+          {chatRoots.length === 0 ? <p className="ec-sidebar-empty">No chats yet</p> :
+            chatRoots.map(run => (
+              <div key={conversationKey(run)} className="ec-sidebar-chat-row">
+                <input type="checkbox" aria-label={`Select chat: ${runPreview(run)}`} checked={selectedChatIds.includes(conversationKey(run))} disabled={loading || isRoomActive} onChange={() => toggleChatSelection(conversationKey(run))} />
+                <button type="button" className={`ec-sidebar-chat-item ${sidebarRunIsActive(run) ? "is-active" : ""}`} disabled={loading || isRoomActive} onClick={() => { if (window.innerWidth < 920) setNavOpen(false); void selectRun(run); }}>
+                  <span className="ec-sidebar-chat-preview">{runPreview(run)}</span>
+                  {fmtDate(run.created_at) && <span className="ec-sidebar-chat-time">{fmtDate(run.created_at)}</span>}
+                </button>
+              </div>
             ))
-          )}
+          }
         </nav>
 
         {advancedSection}
@@ -1464,22 +1531,25 @@ export default function App() {
                 {displayTurns.map((bundle, turnIdx) => {
                   const isLastTurn = turnIdx === displayTurns.length - 1;
                   const prs = bundle.provider_runs;
+                  const messages = deliberations[bundle.run.id]?.messages ?? [];
+                  const timeline = completedTimeline(prs, messages);
+                  const live = isLastTurn && isRoomActive ? liveMessageEvents(activity, bundle.run.id, prs, messages) : [];
                   return (
                     <div key={bundle.run.id} className="ec-conversation-turn">
                       <article className="ec-msg ec-msg-user">
                         <div className="ec-msg-label">You</div>
                         <div className="ec-msg-body">{bundle.run.raw_ask}</div>
                       </article>
-                      {prs.length === 0 ? (
-                        isLastTurn ? (
-                          <p className="ec-muted ec-conversation-wait">{pendingAgentSend ? "Waiting for your external provider consent…" : isRoomActive || loading ? "Waiting for replies…" : currentDeliberation?.cancelled ? "Room stopped before replies arrived." : "No replies recorded."}</p>
-                        ) : null
-                      ) : (
-                        prs.map((pr) => {
+                      {timeline.length === 0 && live.length === 0 && isLastTurn && (
+                        <p className="ec-muted ec-conversation-wait">{pendingAgentSend ? "Waiting for your external provider consent…" : isRoomActive || loading ? "Waiting for replies…" : currentDeliberation?.cancelled ? "Room stopped before replies arrived." : "No replies recorded."}</p>
+                      )}
+                      {timeline.map(item => {
+                        if (item.kind === "answer") {
+                          const pr = item.data;
                           const name = pr.model && pr.provider_id.startsWith("local_") ? pr.model : providerDisplayName(pr.provider_id);
                           const isErr = !["success", "ok"].includes(pr.status) || (pr.error && !pr.output);
                           return (
-                            <article key={pr.id} className={`ec-participant ${isErr ? "is-error" : ""}`}>
+                            <article key={`answer-${pr.id}`} className={`ec-participant ${isErr ? "is-error" : ""}`}>
                               <div className="ec-participant-head">
                                 <span className="ec-participant-name">{name}</span>
                                 {!isErr && pr.output ? (
@@ -1523,16 +1593,25 @@ export default function App() {
                               ) : null}
                             </article>
                           );
-                        })
-                      )}
-                      {deliberations[bundle.run.id]?.messages.map(msg => (
-                        <article key={msg.id} className={`ec-participant ${msg.phase === "synthesis" ? "ec-synthesis-result" : ""} ${msg.status !== "success" ? "is-error" : ""}`}>
-                          <div className="ec-participant-head"><span className="ec-participant-name">{msg.phase === "peer_review" ? `Discussion · round ${msg.round_index}` : "Model synthesis"} · {msg.model ?? providerDisplayName(msg.provider_id)}</span>
+                        }
+                        const msg = item.data;
+                        return (
+                        <article key={`discussion-${msg.id}`} className={`ec-participant ${msg.phase === "synthesis" ? "ec-synthesis-result" : ""} ${msg.status !== "success" ? "is-error" : ""}`}>
+                          <div className="ec-participant-head"><span className="ec-participant-name">{msg.phase === "peer_review" ? `Discussion · message ${msg.round_index}` : "Model synthesis"} · {msg.model ?? providerDisplayName(msg.provider_id)}</span>
                             {msg.output && <CopyButton label="text" text={msg.output} onError={setError} className="ec-btn ec-btn-ghost ec-btn-tiny"/>}
                           </div>
                           {msg.output && <MarkdownResponse className="ec-participant-body" text={msg.output} />}
                           {msg.error && <p className="ec-participant-error">{msg.error}</p>}
                           <p className="ec-participant-meta">{msg.status} · {metricsText(msg)}</p>
+                        </article>
+                        );
+                      })}
+                      {live.map(event => (
+                        <article key={event.id} className="ec-participant ec-live-message" role="status">
+                          <div className="ec-participant-head"><span className="ec-participant-name">{event.model || providerDisplayName(event.provider_id!)}{event.phase === "peer_review" ? ` · Discussion message ${event.round_index}` : " · Independent answer"}</span></div>
+                          <p className="ec-participant-meta">{event.stage === "queued" ? "Waiting for available request slot" : event.phase === "peer_review" ? "Reading/responding to peers (request dispatched)" : "Response request dispatched"}</p>
+                          {event.detail && <p className="ec-help">{event.detail}</p>}
+                          <span className="ec-live-indicator" aria-hidden="true" />
                         </article>
                       ))}
                       {isLastTurn && (
@@ -1652,12 +1731,17 @@ export default function App() {
         <section className="ec-deliberation-controls" aria-label="Current turn controls">
           <h2>Room controls</h2>
           {currentRunId ? <>
-            <span className="ec-muted">Discussion rounds: {currentDeliberation?.round_count ?? 0}/{maxRounds}</span>
+            <span className="ec-muted">Successful discussion messages: {currentDeliberation?.messages.filter(m => m.phase === "peer_review" && m.status === "success").length ?? 0} total</span>
+            {currentDeliberation?.discussion_batch_start != null && <div className="ec-discussion-progress">
+              <label>Latest discussion: {currentDeliberation.discussion_batch_success_count ?? 0}/{currentDeliberation.discussion_batch_limit ?? 10} messages</label>
+              <progress aria-label="Latest discussion progress" value={currentDeliberation.discussion_batch_success_count ?? 0} max={currentDeliberation.discussion_batch_limit ?? 10} />
+              {(currentDeliberation.discussion_batch_attempt_count ?? 0) > (currentDeliberation.discussion_batch_success_count ?? 0) && <span className="ec-help">{currentDeliberation.discussion_batch_attempt_count} attempts (successful, pending or failed)</span>}
+            </div>}
             {currentParticipants.length > 0 && <label className="ec-input-wrap ec-turn-synth-select"><span className="ec-label">Synthesis model</span><select aria-label="Synthesizer for this turn" className="ec-select" value={currentParticipants.some(r=>r.provider_id === (turnSynthesizerId || synthesizerId)) ? turnSynthesizerId || synthesizerId : currentParticipants[0].provider_id} disabled={loading || isRoomActive || pendingAgentSend} onChange={e=>setTurnSynthesizerId(e.target.value)}>{[...new Set(currentParticipants.map(r=>r.provider_id))].map(id=><option key={id} value={id}>{providerDisplayName(id)}</option>)}</select></label>}
-            <button className="ec-btn ec-btn-secondary" type="button" disabled={loading || isRoomActive || pendingAgentSend || !currentDeliberation || successfulParticipants < 2 || (currentDeliberation.round_count >= maxRounds)} onClick={() => void onRoomAction("discuss")}>Discuss again</button>
+            <button className="ec-btn ec-btn-secondary" type="button" disabled={loading || isRoomActive || pendingAgentSend || !currentDeliberation || successfulParticipants < 2} onClick={() => void onRoomAction("discuss")}>Discuss again</button>
             <button className="ec-btn ec-btn-secondary" type="button" disabled={loading || isRoomActive || pendingAgentSend || !currentDeliberation || successfulParticipants === 0} onClick={() => void onRoomAction("synthesize")}>Synthesize</button>
-            {!isRoomActive && unavailableParticipants > 0 && <p className="ec-help">{unavailableParticipants} prior model(s) are unavailable or did not answer successfully; they will not participate in another round.</p>}
-            <p className="ec-help">{isRoomActive ? `Current action in progress. ${successfulParticipants} successful reply/replies available so far.` : currentDeliberation?.round_count != null && currentDeliberation.round_count >= maxRounds ? "Peer round limit reached. Change the limit in Settings if you want more rounds." : successfulParticipants < 2 ? "Discuss requires at least two successful model replies." : "Discuss again sends the shared conversation to each available model for another reply. Synthesize asks the selected model to combine the conversation."}</p>
+            {excludedParticipants.map(r => <p key={r.provider_id} className="ec-help"><strong>{r.model || providerDisplayName(r.provider_id)}</strong>: {!providers.some(p => p.provider_id === r.provider_id && p.enabled) ? "Unavailable in the current runtime." : r.error ? agentFriendlyError(providerDisplayName(r.provider_id), r.error) : `No successful initial reply (${r.status}).`} Not included in further discussion.</p>)}
+            <p className="ec-help">{isRoomActive ? `Current action in progress. ${successfulParticipants} successful reply/replies available so far.` : successfulParticipants < 2 ? "Discuss requires at least two successful model replies." : "Discuss again adds up to 10 more messages as peers respond. Synthesize asks the selected model to combine the conversation."}</p>
           </> : <p className="ec-help">Send a message to use discussion and synthesis.</p>}
         </section>
         <section className="ec-activity-events" aria-label="Agent activity">
@@ -1668,7 +1752,7 @@ export default function App() {
         <ol className="ec-activity-list" aria-live="polite">
           {activity.map(event => <li key={event.id} className={`ec-event ec-event-${event.stage}`}>
             <div className="ec-event-main"><strong>{event.model || (event.provider_id ? providerDisplayName(event.provider_id) : "Room")}</strong><span>{event.stage.replace(/_/g, " ")}</span></div>
-            <p>{fmtDate(event.created_at)}{event.phase ? ` · ${event.phase.replace(/_/g, " ")}` : ""}{event.round_index != null ? ` · round ${event.round_index}` : ""}{(["succeeded", "failed", "timeout", "cancelled", "blocked"].includes(event.stage) && event.provider_id) ? ` · ${metricsText(event)}` : ""}</p>
+            <p>{fmtDate(event.created_at)}{event.phase ? ` · ${event.phase === "peer_review" ? "discussion" : event.phase.replace(/_/g, " ")}` : ""}{event.phase === "peer_review" && event.round_index != null ? ` · message index ${event.round_index}` : ""}{(["succeeded", "failed", "timeout", "cancelled", "blocked"].includes(event.stage) && event.provider_id) ? ` · ${metricsText(event)}` : ""}</p>
             {event.detail ? <p>{event.detail}</p> : null}
           </li>)}
         </ol>

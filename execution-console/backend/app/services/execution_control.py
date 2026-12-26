@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 
 from fastapi import HTTPException
 
@@ -34,6 +34,11 @@ async def execution_scope(run_id: str):
     with _guard:
         if run_id in _active:
             raise HTTPException(409, "An action is already running for this turn.")
+        # A delete can complete after the caller looked up the run but before
+        # it entered scope. Re-check under the same lock used for deletion.
+        with get_connection() as conn:
+            if not conn.execute("SELECT 1 FROM runs WHERE id=?", (run_id,)).fetchone():
+                raise HTTPException(404, "Run not found")
         ctl = RunControl(run_id)
         _active[run_id] = ctl
     try:
@@ -41,8 +46,17 @@ async def execution_scope(run_id: str):
         yield ctl
     finally:
         with _guard:
-            _active.pop(run_id, None)
-        _save_cancelled(run_id, ctl.cancelled)
+            try:
+                _save_cancelled(run_id, ctl.cancelled)
+            finally:
+                _active.pop(run_id, None)
+
+
+@contextmanager
+def deletion_guard():
+    """Keep execution scope registration/finalization atomic with deletion."""
+    with _guard:
+        yield frozenset(_active)
 
 
 def _save_cancelled(run_id: str, value: bool):

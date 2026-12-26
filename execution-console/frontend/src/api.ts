@@ -270,3 +270,15 @@ export function cancelRoom(runId: string): Promise<{ cancelled: boolean }> {
 export function getOpsMonitor(): Promise<import("./types").OpsMonitor> {
   return getJson("/ops/monitor");
 }
+
+export async function deleteConversation(conversationId: string): Promise<{ deleted: boolean }> {
+  const response = await fetch(`${BASE_URL}/conversations/${encodeURIComponent(conversationId)}`, {method: "DELETE", credentials: "include"});
+  if (!response.ok) throw new Error(`Delete failed (${response.status}): ${await response.text()}`);
+  return response.json();
+}
+
+export async function exportConversationMarkdown(conversationId: string): Promise<string> {
+  const response = await fetch(`${BASE_URL}/conversations/${encodeURIComponent(conversationId)}/export/markdown`, {credentials: "include"});
+  if (!response.ok) throw new Error(`Export failed (${response.status}): ${await response.text()}`);
+  return response.text();
+}

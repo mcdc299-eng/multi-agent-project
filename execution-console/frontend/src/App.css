@@ -1740,3 +1740,21 @@ body {
 :root[data-theme="dark"] .ec-event-running::before { background:#81afff; }
 :root[data-theme="dark"] .ec-event-succeeded::before,:root[data-theme="dark"] .ec-event-fanout_complete::before { background:#7cd6a5; }
 :root[data-theme="dark"] .ec-event-failed::before,:root[data-theme="dark"] .ec-event-blocked::before { background:#ffa19e; }
+.ec-chat-bulk { margin: 0 10px 8px; padding:8px; border:1px solid var(--ec-border); border-radius: var(--ec-radius-sm); background:var(--ec-surface); display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-width:0; }
+.ec-chat-select-all { display:flex; align-items:center; gap:5px; font-size:.8rem; }
+.ec-chat-bulk > .ec-help { margin:0 0 0 auto; }
+.ec-chat-bulk-actions { display:flex; flex-wrap:wrap; gap:6px; width:100%; }
+.ec-chat-bulk-actions .ec-btn { font-size:12px; padding:5px 8px; flex:1; min-width:0; white-space:normal; }
+.ec-delete-chats { color:var(--ec-danger); border-color:var(--ec-danger-border); }
+.ec-bulk-error { white-space:pre-wrap; overflow-wrap:anywhere; max-width:100%; font-size:.75rem; padding:8px; }
+.ec-sidebar-chat-row { display:flex; align-items:flex-start; gap:3px; padding-inline:3px; }
+.ec-sidebar-chat-row > input { margin-top:14px; flex-shrink:0; }
+.ec-sidebar-chat-row .ec-sidebar-chat-item { flex:1; min-width:0; width:auto; margin-left:0; }
+.ec-live-message { border-style:dashed; }
+.ec-live-message .ec-help { margin:4px 0; }
+.ec-live-indicator {display:inline-block;width:30px;height:6px;border-radius:10px;background:var(--ec-accent);opacity:.6;animation:ec-live-pulse 1.5s ease-in-out infinite alternate;}
+@keyframes ec-live-pulse { from { opacity:.25; } to { opacity:.85; } }
+@media(prefers-reduced-motion:reduce){.ec-live-indicator{animation:none;}}
+.ec-discussion-progress { display:flex; flex-direction:column; gap:4px; font-size:.8rem; }
+.ec-discussion-progress progress { width:100%; height:9px; accent-color:var(--ec-accent); }
+.ec-event-discussion_started,.ec-event-discussion_complete { border-left-color:var(--ec-accent); }

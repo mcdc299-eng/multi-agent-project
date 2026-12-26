@@ -7,7 +7,7 @@ from fastapi import HTTPException
 
 from app.db import get_connection
 from app.models import ProviderRole, ProviderRunRecord
-from app.services.run_store import get_run
+from app.services.run_store import get_run, lock_existing_run
 
 
 def _now_iso() -> str:
@@ -32,10 +32,10 @@ def save_provider_run(
     input_tokens: int | None = None,
     output_tokens: int | None = None,
 ) -> ProviderRunRecord:
-    get_run(run_id)
     pr_id = str(uuid4())
     created_at = _now_iso()
     with get_connection() as conn:
+        lock_existing_run(conn, run_id)
         conn.execute(
             """
             INSERT INTO provider_runs (

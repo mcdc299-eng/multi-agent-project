@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from app.db import get_connection
 from app.services.run_store import get_run
 
-Stage = Literal["queued", "running", "succeeded", "failed", "blocked", "fanout_complete", "cancelled", "timeout"]
+Stage = Literal["queued", "running", "succeeded", "failed", "blocked", "fanout_complete", "cancelled", "timeout", "discussion_started", "discussion_complete"]
 
 
 class AgentActivity(BaseModel):

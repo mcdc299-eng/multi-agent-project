@@ -91,3 +91,32 @@ test('resizing handle exposes accessible separator and cursor instructions', asy
   assert.match(html,/aria-valuenow="244"/);
   assert.match(html,/Drag to resize Chats/);
 });
+
+test('chat selection uses root conversation IDs and removes only absent selected conversations', async () => {
+  const { conversationRoots, conversationKey, retainExistingSelections } = await server.ssrLoadModule('/src/chatOperations.ts');
+  const rows = [
+    {id:'followup', conversation_id:'root', parent_run_id:'root'},
+    {id:'other', conversation_id:'other'},
+    {id:'root', conversation_id:'root'},
+    {id:'legacy', conversation_id:null},
+  ];
+  assert.deepEqual(conversationRoots(rows).map(r=>r.id), ['root','other','legacy']);
+  assert.deepEqual(conversationRoots(rows).map(conversationKey), ['root','other','legacy']);
+  assert.deepEqual(retainExistingSelections(['root','removed','legacy'], rows), ['root','legacy']);
+});
+
+test('live placeholders reflect latest request events and never duplicate completed replies', async () => {
+  const { liveMessageEvents, completedTimeline } = await server.ssrLoadModule('/src/chatOperations.ts');
+  const e = (id, provider_id, phase, round_index, stage, run_id='r') => ({id,provider_id,phase,round_index,stage,run_id});
+  const events = [
+    e(1,'a','answer',0,'queued'), e(2,'a','answer',0,'running'), e(3,'a','answer',0,'succeeded'),
+    e(4,'b','answer',0,'queued'), e(5,'b','answer',0,'running'),
+    e(6,'a','peer_review',1,'queued'), e(7,'a','peer_review',1,'running'),
+    e(8,'a','peer_review',2,'queued'), e(9,'a','peer_review',2,'running'),
+    e(10,'c','peer_review',1,'queued','other'), e(11,null,'peer_review',0,'discussion_started'),
+  ];
+  const answers = [{provider_id:'a',created_at:'2026-12-26T21:00:00Z'}];
+  const messages = [{provider_id:'a',phase:'peer_review',round_index:1,created_at:'2026-12-26T21:00:01Z'}];
+  assert.deepEqual(liveMessageEvents(events,'r',answers,messages).map(x=>x.id), [5,9]);
+  assert.deepEqual(completedTimeline([...answers,{provider_id:'b',created_at:'2026-12-26T21:00:03Z'}],messages).map(x=>x.data.provider_id), ['a','a','b']);
+});

@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 
 from fastapi import Body, FastAPI, HTTPException, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from starlette.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
@@ -48,6 +48,7 @@ from app.providers.local_provider import (LocalSettingsRequest, LocalState, Loca
 from app.services.activity_store import AgentActivityResponse, get_activity
 from app.services.deliberation import DeliberationState, OrchestrateRequest, get_deliberation, execute_orchestration
 from app.services.execution_control import cancel_run
+from app.services.conversation_store import delete_conversation, export_conversation_markdown
 from app.services.monitoring import monitor
 from app.services.compression_service import compress_run
 from app.services.fanout_service import execute_fanout
@@ -269,6 +270,16 @@ def runs_create(payload: CreateRunRequest) -> RunRecord:
 @app.post("/runs/{run_id}/follow-up", response_model=RunRecord)
 def runs_follow_up(run_id: str, payload: CreateFollowUpRunRequest) -> RunRecord:
     return create_follow_up_run(run_id, payload.message, payload.run_type, payload.sensitivity)
+
+
+@app.delete("/conversations/{conversation_id}")
+def conversations_delete(conversation_id: str) -> dict[str, bool]:
+    return delete_conversation(conversation_id)
+
+
+@app.get("/conversations/{conversation_id}/export/markdown", response_class=PlainTextResponse)
+def conversations_export(conversation_id: str) -> PlainTextResponse:
+    return PlainTextResponse(export_conversation_markdown(conversation_id), headers={"Cache-Control": "no-store"})
 
 
 @app.get("/runs/{run_id}/conversation-thread", response_model=ConversationThreadResponse)

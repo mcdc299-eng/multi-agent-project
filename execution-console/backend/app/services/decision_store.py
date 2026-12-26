@@ -21,6 +21,7 @@ from app.services.run_store import (
     get_run,
     implementation_tasks_exist,
     list_artifacts,
+    lock_existing_run,
     update_run_completion,
 )
 
@@ -34,10 +35,10 @@ def _row_to_decision_record(row) -> DecisionRecord:
 
 
 def create_decision_record(run_id: str, request: CreateDecisionRecordRequest) -> DecisionRecord:
-    get_run(run_id)
     record_id = str(uuid4())
     created_at = _now_iso()
     with get_connection() as conn:
+        lock_existing_run(conn, run_id)
         conn.execute(
             """
             INSERT INTO decision_records (
