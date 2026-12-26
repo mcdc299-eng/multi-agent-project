@@ -54,3 +54,13 @@ test('manual deliberation excludes deleted embedding models, failed calls, dupli
   assert.deepEqual(eligibleTurnParticipants(prior, providers).map(x => x.provider_id), ['llama', 'deepseek']);
   assert.equal(prior.length, 7, 'historical data remains intact');
 });
+
+test('appearance preferences default to system theme, validate saved values, and round-trip panel sizes', async () => {
+  const { parseViewPreferences } = await server.ssrLoadModule('/src/viewPreferences.ts');
+  const defaults = parseViewPreferences(null, true);
+  assert.deepEqual(defaults, { theme: 'dark', chatsExpanded: false, activityExpanded: false, settingsExpanded: false });
+  assert.deepEqual(parseViewPreferences('bad json', true), defaults);
+  assert.deepEqual(parseViewPreferences('{"theme":"invalid","chatsExpanded":"true","activityExpanded":1}', true), defaults);
+  const preference = { theme: 'light', chatsExpanded: true, activityExpanded: true, settingsExpanded: true };
+  assert.deepEqual(parseViewPreferences(JSON.stringify(preference), true), preference);
+});

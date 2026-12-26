@@ -1621,3 +1621,122 @@ body {
 .ec-activity-panel .ec-deliberation-controls .ec-help {margin:0; }
 .ec-activity-panel .ec-turn-synth-select {max-width:100%; min-width:0; flex:none;}
 .ec-sidebar-refresh-help { margin:0 6px 7px; font-size:.73rem; color:var(--ec-muted); line-height:1.4; }
+
+/* User-controlled panel widths. Desktop expansion shrinks proportionally
+   when both panels are open, retaining enough width for the conversation. */
+.ec-panel-header-actions { display:flex; align-items:center; gap:3px; flex-shrink:0; }
+.ec-panel-size-btn { appearance:none; border:1px solid var(--ec-border); border-radius:7px; background:var(--ec-surface); color:var(--ec-muted); font:inherit; font-size:12px; font-weight:550; padding:6px 8px; cursor:pointer; min-height:32px; }
+.ec-panel-size-btn:hover { background:var(--ec-accent-soft); color:var(--ec-text); }
+.ec-panel-size-btn:focus-visible { outline:2px solid var(--ec-focus); outline-offset:2px; }
+.ec-panel-size-btn[aria-pressed="true"] { color:var(--ec-text); border-color:var(--ec-accent); }
+.ec-activity-header > div:first-child { min-width:0; }
+.ec-chat-shell .ec-chat-nav { box-sizing:border-box; }
+@media(min-width:920px) {
+  .ec-chat-shell .ec-chat-nav { width:244px; flex:0 1 244px; min-width:220px; }
+  .ec-chat-shell .ec-chat-nav.ec-panel-expanded { width:400px; flex-basis:400px; }
+}
+@media(min-width:1120px) {
+  .ec-workspace { min-width:0; flex:1 1 880px; }
+  .ec-chat-shell .ec-main { flex:1 0 440px; }
+  .ec-activity-panel { width:286px; flex:0 1 286px; min-width:252px; }
+  .ec-activity-panel.ec-panel-expanded { width:480px; flex-basis:480px; }
+}
+@media(min-width:880px) {
+  .ec-agent-room-panel.ec-panel-expanded { width:min(760px, 92vw); }
+}
+/* Overlay controls are full screen on narrow viewports and still have a close button. */
+@media(max-width:919px) {
+  .ec-chat-shell .ec-chat-nav { width:min(400px, 100vw); max-width:100%; }
+  .ec-chat-shell .ec-chat-nav.ec-panel-expanded { width:100vw; }
+}
+@media(max-width:1119px) {
+  .ec-activity-panel { width:min(400px, 100vw); max-width:100%; }
+  .ec-activity-panel.ec-panel-expanded { width:min(740px,100vw); }
+}
+@media(max-width:600px) {
+  .ec-chat-shell .ec-chat-nav, .ec-chat-shell .ec-chat-nav.ec-panel-expanded { width:100vw; }
+  .ec-activity-panel, .ec-activity-panel.ec-panel-expanded { width:100vw; max-width:100%; top:0; z-index:16; }
+  .ec-agent-room-panel, .ec-agent-room-panel.ec-panel-expanded { top:0; max-height:none; border-radius:0; }
+  .ec-panel-size-btn { display:none; }
+  .ec-topbar { flex-wrap:wrap; }
+  .ec-topbar-title { min-width:120px; }
+  .ec-theme-btn { margin-left:auto; }
+}
+
+/* The chat textarea and every form field now include padding/border in the
+   available width. Preserve explicit line breaks and wrap long words safely. */
+.ec-input,.ec-select,.ec-textarea,.ec-input-wrap,.ec-stack,.ec-composer,.ec-composer-minimal { box-sizing:border-box; min-width:0; max-width:100%; }
+.ec-composer .ec-stack,.ec-composer .ec-input-wrap { width:100%; }
+.ec-composer-textarea { display:block; width:100%; max-width:100%; box-sizing:border-box; min-height:86px!important; max-height:min(220px,32dvh); padding:12px 14px!important; overflow:auto; overflow-wrap:anywhere; white-space:pre-wrap; resize:vertical; scrollbar-gutter:stable; border-color:var(--ec-border)!important; }
+.ec-composer-textarea::placeholder,.ec-input::placeholder { color:var(--ec-muted); opacity:.9; }
+.ec-composer-textarea:focus { border-color:var(--ec-focus)!important; }
+.ec-room-summary { overflow-wrap:anywhere; }
+.ec-composer-actions-row { min-width:0; flex-wrap:wrap; }
+.ec-composer .ec-btn { max-width:100%; white-space:normal; }
+.ec-error-banner { overflow-wrap:anywhere; }
+.ec-agent-room-inner { min-width:0; }
+
+/* Full dark palette, shared by the chat, settings drawer, and sign-in. */
+:root[data-theme="dark"] {
+  color-scheme:dark;
+  --ec-bg:#111821; --ec-surface:#1b2532; --ec-sidebar:#151f2b;
+  --ec-border:#3c4b5c; --ec-text:#e7edf5; --ec-muted:#b0bfd0;
+  --ec-primary:#3573b7; --ec-primary-hover:#2a609b;
+  --ec-accent:#8bbafd; --ec-accent-soft:#273c53; --ec-user-bubble:#243b54;
+  --ec-agent-surface:#1b2532; --ec-joint-surface:#202c3b; --ec-joint-border:#42556c;
+  --ec-focus:#93c5fd; --ec-warn-bg:#382c1e; --ec-warn-border:#765c36; --ec-warn-text:#f5dba9;
+  --ec-danger:#ffb6b6; --ec-danger-bg:#39252e; --ec-danger-border:#784c57; --ec-success:#9ae3bd;
+  --ec-text-soft:#c2cede;
+}
+:root[data-theme="dark"] .ec-topbar,
+:root[data-theme="dark"] .ec-activity-panel,
+:root[data-theme="dark"] .ec-footer-stack,
+:root[data-theme="dark"] .ec-joint-card { background:var(--ec-surface); border-color:var(--ec-border); }
+:root[data-theme="dark"] .ec-sidebar-chat-item:hover,
+:root[data-theme="dark"] .ec-sidebar-chat-item.is-active,
+:root[data-theme="dark"] .ec-sidebar-advanced,
+:root[data-theme="dark"] .ec-btn-ghost:hover:not(:disabled),
+:root[data-theme="dark"] .ec-btn-secondary:hover:not(:disabled),
+:root[data-theme="dark"] .ec-chip:hover,
+:root[data-theme="dark"] .ec-provider-row.is-selected { background:var(--ec-accent-soft); border-color:var(--ec-accent); }
+:root[data-theme="dark"] .ec-btn-primary {background:#356da9;color:#fff;}
+:root[data-theme="dark"] .ec-btn-primary:hover:not(:disabled) {background:#28598c;}
+:root[data-theme="dark"] .ec-btn-secondary,
+:root[data-theme="dark"] .ec-local-setup,
+:root[data-theme="dark"] .ec-activity-panel .ec-deliberation-controls,
+:root[data-theme="dark"] .ec-advanced-tools,
+:root[data-theme="dark"] .ec-provider-row,
+:root[data-theme="dark"] .ec-provider-card.is-disabled,
+:root[data-theme="dark"] .ec-agent-settings-count,
+:root[data-theme="dark"] .ec-pill-muted,
+:root[data-theme="dark"] .ec-msg-pre,
+:root[data-theme="dark"] .ec-pre,
+:root[data-theme="dark"] .ec-markdown pre,
+:root[data-theme="dark"] .ec-markdown code,
+:root[data-theme="dark"] .ec-markdown th,
+:root[data-theme="dark"] .ec-real-providers-smoke-out { background:#243142; border-color:var(--ec-border); color:var(--ec-text); }
+:root[data-theme="dark"] .ec-markdown pre code { background:transparent; }
+:root[data-theme="dark"] .ec-pill-soft,
+:root[data-theme="dark"] .ec-pill-info { background:var(--ec-accent-soft); color:var(--ec-accent); }
+:root[data-theme="dark"] .ec-pill-success { background:#203d34; color:var(--ec-success); }
+:root[data-theme="dark"] .ec-online { color:var(--ec-success); }
+:root[data-theme="dark"] .ec-pill-danger,
+:root[data-theme="dark"] .ec-msg-agent.is-error,
+:root[data-theme="dark"] .ec-msg-pre-error {background:var(--ec-danger-bg);color:var(--ec-danger);border-color:var(--ec-danger-border);}
+:root[data-theme="dark"] .ec-error-banner,
+:root[data-theme="dark"] .ec-participant-error,
+:root[data-theme="dark"] .ec-stop-room { color:var(--ec-danger); border-color:var(--ec-danger-border); }
+:root[data-theme="dark"] .ec-provider-note { color:var(--ec-warn-text); }
+:root[data-theme="dark"] .ec-msg-label-joint,
+:root[data-theme="dark"] .ec-markdown a { color:var(--ec-accent); }
+:root[data-theme="dark"] .ec-markdown a:focus-visible { outline-color:var(--ec-focus); }
+:root[data-theme="dark"] .ec-conversation-turn,
+:root[data-theme="dark"] .ec-participant,
+:root[data-theme="dark"] .ec-sidebar-advanced[open] .ec-sidebar-advanced-summary,
+:root[data-theme="dark"] .ec-agent-room-panel,
+:root[data-theme="dark"] .ec-real-providers-panel { border-color:var(--ec-border); }
+:root[data-theme="dark"] .ec-synthesis-result {border-left-color:var(--ec-accent);}
+:root[data-theme="dark"] input, :root[data-theme="dark"] select, :root[data-theme="dark"] textarea { color-scheme:dark; accent-color:#8bbafd; }
+:root[data-theme="dark"] .ec-event-running::before { background:#81afff; }
+:root[data-theme="dark"] .ec-event-succeeded::before,:root[data-theme="dark"] .ec-event-fanout_complete::before { background:#7cd6a5; }
+:root[data-theme="dark"] .ec-event-failed::before,:root[data-theme="dark"] .ec-event-blocked::before { background:#ffa19e; }

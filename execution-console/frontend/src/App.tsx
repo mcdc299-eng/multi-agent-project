@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, useRef } from "react";
+import { readViewPreferences, saveViewPreferences } from "./viewPreferences";
 
 import {
   discoverLocalModels, getLocalModels, saveLocalSettings, testLocalModel, getRunActivity,
@@ -237,6 +238,14 @@ export default function App() {
   const [externalProviderConfirm, setExternalProviderConfirm] = useState(false);
   const [pendingAgentSend, setPendingAgentSend] = useState(false);
   const [agentRoomOpen, setAgentRoomOpen] = useState(false);
+  const [viewPreferences, setViewPreferences] = useState(readViewPreferences);
+  const toggleViewPreference = (key: "chatsExpanded" | "activityExpanded" | "settingsExpanded") =>
+    setViewPreferences(prev => ({...prev, [key]: !prev[key]}));
+  const toggleTheme = () => setViewPreferences(prev => ({...prev, theme: prev.theme === "dark" ? "light" : "dark"}));
+  useEffect(() => {
+    document.documentElement.dataset.theme = viewPreferences.theme;
+    saveViewPreferences(viewPreferences);
+  }, [viewPreferences]);
   const [navOpen, setNavOpen] = useState(() => window.innerWidth >= 920);
   const [activityOpen, setActivityOpen] = useState(() => window.innerWidth >= 1120);
   const [activity, setActivity] = useState<AgentActivityEvent[]>([]);
@@ -903,6 +912,7 @@ export default function App() {
         <h2 id="agent-room-title" className="ec-agent-room-title">
           Settings
         </h2>
+        <div className="ec-panel-header-actions"><button className="ec-panel-size-btn" type="button" aria-label={viewPreferences.settingsExpanded ? "Restore settings width" : "Expand settings width"} aria-pressed={viewPreferences.settingsExpanded} onClick={() => toggleViewPreference("settingsExpanded")}>{viewPreferences.settingsExpanded ? "Restore" : "Expand"}</button>
         <button
           type="button"
           className="ec-btn ec-btn-ghost ec-agent-room-close"
@@ -910,7 +920,7 @@ export default function App() {
           aria-label="Close Agent room"
         >
           Close
-        </button>
+        </button></div>
       </div>
       <p className="ec-agent-room-intro">
         Choose local models and configure this chat. Hosted providers are optional and follow the privacy settings.
@@ -1288,7 +1298,7 @@ export default function App() {
     return (
       <div className="ec-shell ec-login">
         <div className="ec-login-card">
-          <h1 className="ec-login-title">Multi-Agent Chat</h1>
+          <h1 className="ec-login-title">Multi-Agent Chat</h1><button className="ec-btn ec-btn-ghost" type="button" aria-pressed={viewPreferences.theme === "dark"} onClick={toggleTheme}>{viewPreferences.theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}</button>
           <p className="ec-muted">Sign in to continue.</p>
           {authStatus.misconfigured ? (
             <p className="ec-error-banner">
@@ -1328,8 +1338,11 @@ export default function App() {
 
   return (
     <div className="ec-shell ec-chat-shell">
-      {navOpen && <aside className="ec-sidebar ec-chat-nav" aria-label="Navigation">
-        <div className="ec-sidebar-brand">Chats <button className="ec-icon-btn" type="button" onClick={() => setNavOpen(false)} aria-label="Hide chat menu">×</button></div>
+      {navOpen && <aside id="chat-history-panel" className={`ec-sidebar ec-chat-nav ${viewPreferences.chatsExpanded ? "ec-panel-expanded" : ""}`} aria-label="Navigation">
+        <div className="ec-sidebar-brand"><span>Chats</span><div className="ec-panel-header-actions">
+          <button className="ec-panel-size-btn" type="button" aria-label={viewPreferences.chatsExpanded ? "Restore chat history width" : "Expand chat history width"} aria-pressed={viewPreferences.chatsExpanded} onClick={() => toggleViewPreference("chatsExpanded")}>{viewPreferences.chatsExpanded ? "Restore" : "Expand"}</button>
+          <button className="ec-icon-btn" type="button" onClick={() => setNavOpen(false)} aria-label="Hide chat menu">×</button>
+        </div></div>
         <button type="button" className="ec-btn ec-btn-primary ec-btn-sidebar-primary" onClick={onNewChat} disabled={loading || isRoomActive}>
           New chat
         </button>
@@ -1387,10 +1400,11 @@ export default function App() {
       </aside>}
       <div className="ec-workspace">
       <header className="ec-topbar">
-        <button className="ec-icon-btn" type="button" aria-expanded={navOpen} onClick={() => setNavOpen(v => !v)} aria-label="Toggle chat menu">☰</button>
+        <button className="ec-icon-btn" type="button" aria-expanded={navOpen} onClick={() => { if (!navOpen && window.innerWidth < 920) setActivityOpen(false); setNavOpen(v => !v); }} aria-label="Toggle chat menu">☰</button>
         <div className="ec-topbar-title"><strong>Multi-Agent Chat</strong><span>{localState?.connected ? "Local runtime connected" : "Local-first workspace"}</span></div>
+        <button className="ec-btn ec-btn-ghost ec-top-control ec-theme-btn" type="button" aria-label={viewPreferences.theme === "dark" ? "Switch to light mode" : "Switch to dark mode"} aria-pressed={viewPreferences.theme === "dark"} title={viewPreferences.theme === "dark" ? "Light mode" : "Dark mode"} onClick={toggleTheme}>{viewPreferences.theme === "dark" ? "☀ Light" : "☾ Dark"}</button>
         <button className="ec-btn ec-btn-ghost ec-top-control" type="button" onClick={() => setAgentRoomOpen(true)}>Settings</button>
-        <button className="ec-btn ec-btn-ghost ec-top-control" type="button" aria-expanded={activityOpen} onClick={() => setActivityOpen(v => !v)}>Room &amp; activity</button>
+        <button className="ec-btn ec-btn-ghost ec-top-control" type="button" aria-expanded={activityOpen} onClick={() => { if (!activityOpen && window.innerWidth < 920) setNavOpen(false); setActivityOpen(v => !v); }}>Room &amp; activity</button>
       </header>
       <div className="ec-chat-grid">
       <div className="ec-main">
@@ -1617,8 +1631,11 @@ export default function App() {
           </div>
         </div>
       </div>
-      {activityOpen && <aside className="ec-activity-panel" aria-label="Room controls and agent activity">
-        <div className="ec-activity-header"><div><h2>Room &amp; activity</h2><p className="ec-help">Manage the current turn</p></div><button className="ec-icon-btn" type="button" onClick={() => setActivityOpen(false)} aria-label="Close room and activity panel">×</button></div>
+      {activityOpen && <aside id="room-activity-panel" className={`ec-activity-panel ${viewPreferences.activityExpanded ? "ec-panel-expanded" : ""}`} aria-label="Room controls and agent activity">
+        <div className="ec-activity-header"><div><h2>Room &amp; activity</h2><p className="ec-help">Manage the current turn</p></div><div className="ec-panel-header-actions">
+          <button className="ec-panel-size-btn" type="button" aria-label={viewPreferences.activityExpanded ? "Restore room and activity width" : "Expand room and activity width"} aria-pressed={viewPreferences.activityExpanded} onClick={() => toggleViewPreference("activityExpanded")}>{viewPreferences.activityExpanded ? "Restore" : "Expand"}</button>
+          <button className="ec-icon-btn" type="button" onClick={() => setActivityOpen(false)} aria-label="Close room and activity panel">×</button>
+        </div></div>
         <section className="ec-deliberation-controls" aria-label="Current turn controls">
           <h2>Room controls</h2>
           {currentRunId ? <>
@@ -1654,7 +1671,7 @@ export default function App() {
             aria-label="Close Agent room"
             onClick={() => setAgentRoomOpen(false)}
           />
-          <div className="ec-agent-room-panel" role="dialog" aria-modal="true" aria-labelledby="agent-room-title">
+          <div className={`ec-agent-room-panel ${viewPreferences.settingsExpanded ? "ec-panel-expanded" : ""}`} role="dialog" aria-modal="true" aria-labelledby="agent-room-title">
             {agentRoomPanel}
           </div>
         </>
