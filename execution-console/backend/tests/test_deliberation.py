@@ -203,3 +203,54 @@ def test_default_parallel_dispatch_and_failed_participant_does_not_stop_room(cli
     failure=next(event for event in events if event["stage"]=="failed")
     assert "HTTP 500" in failure["detail"] and "insufficient memory" in failure["detail"]
     assert "PRIVATE_RUNTIME_DETAIL" not in str(events) and "PRIVATE_RUNTIME_DETAIL" not in str(replies)
+
+
+def test_named_group_chat_replays_completed_rounds_to_each_model(client, monkeypatch):
+    import json
+    names = ["llama3.2:3b", "deepseek-r1:8b"]
+    snapshots = []
+    ids = []
+    async def fake(state, method, path, payload=None, *, total):
+        if method == "GET":
+            return {"models":[{"model":name} for name in names]}
+        if path == "/api/show":
+            return {"capabilities":["completion"]}
+        name=payload["model"]
+        prompt=payload["messages"][1]["content"]
+        if prompt.startswith(("You are reviewing", "Synthesize the independent")):
+            data=json.loads(prompt.split("\n")[-1])
+            snapshots.append((name, prompt, data))
+            if prompt.startswith("You are reviewing"):
+                other=next(speaker for speaker in names if speaker != name)
+                return {"message":{"content":f"ROUND-{data['peer_round']}-{name}: {other}, I have considered your point."}}
+            return {"message":{"content":f"SUMMARY-{name}: combining the named participants' points."}}
+        # Reproduce a historical answer containing an old internal ID; it is
+        # replaced only in the quoted conversation, not persisted history.
+        return {"message":{"content":f"INITIAL-{name}: response referencing {ids[0]}"}}
+    monkeypatch.setattr(local_provider,"_request_json",fake)
+    models=client.post("/local-models/discover").json()["models"]
+    ids.extend(m["provider_id"] for m in models)
+    rid=new_run(client)
+    first=act(client,rid,ids,mode="discussion",max_rounds=3)
+    assert first.status_code==200 and first.json()["round_count"]==1
+    second=act(client,rid,ids,action="discuss",max_rounds=3)
+    assert second.status_code==200 and second.json()["round_count"]==2
+    assert act(client,rid,ids,action="synthesize").status_code==200
+    third=act(client,rid,ids,action="discuss",max_rounds=3)
+    assert third.status_code==200 and third.json()["round_count"]==3
+    for name,prompt,data in snapshots:
+        assert data["you"]==name
+        assert not any(pid in prompt for pid in ids)
+        assert {m["speaker"] for m in data["conversation"]}==set(names)
+        assert set(names) == {m["speaker"] for m in data["conversation"] if m["round"]==0}
+        assert all(m["round"] < data["peer_round"] for m in data["conversation"]) or prompt.startswith("Synthesize the independent")
+    # Each participant receives the same completed transcript within a round,
+    # not an in-flight peer response. Subsequent rounds replay the earlier turns.
+    for round_no in (1,2,3):
+        copies=[data["conversation"] for _,prompt,data in snapshots if prompt.startswith("You are reviewing") and data["peer_round"]==round_no]
+        assert len(copies)==2 and copies[0]==copies[1]
+        for prior in range(1,round_no):
+            assert {m["speaker"] for m in copies[0] if m["kind"]=="discussion" and m["round"]==prior}==set(names)
+        if round_no==3:
+            assert any(m["kind"]=="synthesis" for m in copies[0])
+    assert all(ids[0] in r["output"] for r in client.get(f"/runs/{rid}/provider-runs").json())

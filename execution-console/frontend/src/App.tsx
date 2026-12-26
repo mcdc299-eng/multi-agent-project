@@ -1260,6 +1260,12 @@ export default function App() {
           </button>
         </div>
         <CompressionPanel result={compression} />
+        <h3 className="ec-advanced-h">Template summary (legacy)</h3>
+        <p className="ec-help">Optional extractive summary of existing replies, using deterministic rules rather than another model call. For a model-generated combined answer, use Synthesize in Room &amp; activity.</p>
+        <button type="button" className="ec-btn ec-btn-secondary" onClick={onConferOnRecommendation}
+          disabled={loading || isRoomActive || pendingAgentSend || !currentRunId || !providerRuns.some(r => ["success", "ok"].includes(r.status) && r.output)}>
+          Build template summary
+        </button>
         <h3 className="ec-advanced-h">Saved outputs</h3>
         {artifacts.length === 0 ? (
           <p className="ec-muted">None yet.</p>
@@ -1521,7 +1527,7 @@ export default function App() {
                       )}
                       {deliberations[bundle.run.id]?.messages.map(msg => (
                         <article key={msg.id} className={`ec-participant ${msg.phase === "synthesis" ? "ec-synthesis-result" : ""} ${msg.status !== "success" ? "is-error" : ""}`}>
-                          <div className="ec-participant-head"><span className="ec-participant-name">{msg.phase === "peer_review" ? `Peer review · round ${msg.round_index}` : "Model synthesis"} · {msg.model ?? providerDisplayName(msg.provider_id)}</span>
+                          <div className="ec-participant-head"><span className="ec-participant-name">{msg.phase === "peer_review" ? `Discussion · round ${msg.round_index}` : "Model synthesis"} · {msg.model ?? providerDisplayName(msg.provider_id)}</span>
                             {msg.output && <CopyButton label="text" text={msg.output} onError={setError} className="ec-btn ec-btn-ghost ec-btn-tiny"/>}
                           </div>
                           {msg.output && <MarkdownResponse className="ec-participant-body" text={msg.output} />}
@@ -1532,8 +1538,8 @@ export default function App() {
                       {isLastTurn && (
                         <>
                         {currentDeliberation?.cancelled && <p className="ec-help" role="status">Room stopped. Completed results are retained.</p>}
-                        <details className="ec-joint-simple">
-                          <summary className="ec-joint-role">Legacy extractive summary (not model synthesis)</summary>
+                        {(synthesis || savedJointMarkdown) && <details className="ec-joint-simple">
+                          <summary className="ec-joint-role">Template summary (legacy tool, not a model response)</summary>
                           {synthesis ? (
                             <>
                               <MarkdownResponse className="ec-joint-main" text={synthesis.best_answer} />
@@ -1578,19 +1584,7 @@ export default function App() {
                           ) : (
                             <p className="ec-muted ec-joint-empty">No legacy extractive summary yet.</p>
                           )}
-                          <button
-                            type="button"
-                            className="ec-btn ec-btn-secondary ec-btn-confer"
-                            onClick={onConferOnRecommendation}
-                            disabled={
-                              loading || isRoomActive || pendingAgentSend ||
-                              !currentRunId ||
-                              !prs.some((r) => (r.status === "success" || r.status === "ok") && r.output)
-                            }
-                          >
-                            Build legacy extractive summary
-                          </button>
-                        </details>
+                        </details>}
                         </>
                       )}
                     </div>
@@ -1658,12 +1652,12 @@ export default function App() {
         <section className="ec-deliberation-controls" aria-label="Current turn controls">
           <h2>Room controls</h2>
           {currentRunId ? <>
-            <span className="ec-muted">Peer rounds: {currentDeliberation?.round_count ?? 0}/{maxRounds}</span>
+            <span className="ec-muted">Discussion rounds: {currentDeliberation?.round_count ?? 0}/{maxRounds}</span>
             {currentParticipants.length > 0 && <label className="ec-input-wrap ec-turn-synth-select"><span className="ec-label">Synthesis model</span><select aria-label="Synthesizer for this turn" className="ec-select" value={currentParticipants.some(r=>r.provider_id === (turnSynthesizerId || synthesizerId)) ? turnSynthesizerId || synthesizerId : currentParticipants[0].provider_id} disabled={loading || isRoomActive || pendingAgentSend} onChange={e=>setTurnSynthesizerId(e.target.value)}>{[...new Set(currentParticipants.map(r=>r.provider_id))].map(id=><option key={id} value={id}>{providerDisplayName(id)}</option>)}</select></label>}
             <button className="ec-btn ec-btn-secondary" type="button" disabled={loading || isRoomActive || pendingAgentSend || !currentDeliberation || successfulParticipants < 2 || (currentDeliberation.round_count >= maxRounds)} onClick={() => void onRoomAction("discuss")}>Discuss again</button>
             <button className="ec-btn ec-btn-secondary" type="button" disabled={loading || isRoomActive || pendingAgentSend || !currentDeliberation || successfulParticipants === 0} onClick={() => void onRoomAction("synthesize")}>Synthesize</button>
             {!isRoomActive && unavailableParticipants > 0 && <p className="ec-help">{unavailableParticipants} prior model(s) are unavailable or did not answer successfully; they will not participate in another round.</p>}
-            <p className="ec-help">{isRoomActive ? `Current action in progress. ${successfulParticipants} successful reply/replies available so far.` : currentDeliberation?.round_count != null && currentDeliberation.round_count >= maxRounds ? "Peer round limit reached. Change the limit in Settings if you want more rounds." : successfulParticipants < 2 ? "Discuss requires at least two successful model replies." : "Discuss again adds one peer-review round. Synthesize asks the selected model to combine replies and reviews."}</p>
+            <p className="ec-help">{isRoomActive ? `Current action in progress. ${successfulParticipants} successful reply/replies available so far.` : currentDeliberation?.round_count != null && currentDeliberation.round_count >= maxRounds ? "Peer round limit reached. Change the limit in Settings if you want more rounds." : successfulParticipants < 2 ? "Discuss requires at least two successful model replies." : "Discuss again sends the shared conversation to each available model for another reply. Synthesize asks the selected model to combine the conversation."}</p>
           </> : <p className="ec-help">Send a message to use discussion and synthesis.</p>}
         </section>
         <section className="ec-activity-events" aria-label="Agent activity">

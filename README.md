@@ -31,7 +31,7 @@ The diagram describes the request flow; it is not a screenshot or a validated pe
 ## Current capabilities
 
 - Discover installed models, connect a local runtime, select models and roles, and send a message to multiple local models.
-- Use one chat with **Independent** (separate recommendations), **Discussion** (agents see and critique peers' previous replies), or **Consensus** (combined recommendation). Start another bounded discussion round or request synthesis from the collapsible side panel, leaving the chat transcript uncluttered.
+- Use one chat with **Independent** (separate recommendations), **Discussion** (agents converse by name using the completed shared transcript), or **Consensus** (combined recommendation). Start another bounded discussion round or request synthesis from the collapsible side panel. Within a round the agents run in parallel against the same completed conversation; the next round receives earlier messages. Long responses may be excerpted to fit a bounded prompt while full responses remain saved.
 - Inspect separate replies with Markdown headings, tables, lists, and code blocks, alongside a chronological live activity panel. Raw HTML and automatic image loading are disabled. Model-mediated synthesis requests a new model response grounded in available agent replies; distinguish this from the deterministic demo and extractive fallback.
 - Dispatch all selected models concurrently by default (up to eight); configure 1–8 concurrent calls, a 10–300 second per-call timeout, and a 1–5 discussion-round limit; stop active work and inspect recorded response times, token usage when reported by the provider, and failures.
 - Start the local application with a single launcher and inspect backend health, storage/runtime readiness and provider metrics.
@@ -40,7 +40,7 @@ The diagram describes the request flow; it is not a screenshot or a validated pe
 - Preview external-provider policy. The strictest sensitivity in a conversation's parent lineage applies; each sensitive external send requires a fresh confirmation. Local model and mock providers remain usable without external-provider consent. Only connect a trusted runtime that does not redirect or proxy inference to the cloud.
 - Optional real-provider adapters, disabled unless explicitly enabled on the backend with provider credentials.
 - Drag the vertical edge of the Chats, Room & activity, and Settings panels to resize them, toggle light/dark appearance, and use a wrapping, vertically resizable message composer. Theme and panel widths are saved in your browser.
-- Advanced prompt reframing, compression, implementation handoff, run review, decision records, artifacts, and exports.
+- Advanced prompt reframing, compression, implementation handoff, run review, decision records, artifacts, exports, and the optional legacy deterministic template summary (distinct from model synthesis).
 
 ## Limitations and safety notes
 
